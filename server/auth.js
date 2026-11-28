@@ -41,7 +41,7 @@ function createAuthenticationMiddleware(createClient = createUserClient) {
 
             const { data: profile, error: profileError } = await supabase
                 .from('profiles')
-                .select('id, id_number, first_name, last_name, role, is_active')
+                .select('id, id_number, first_name, last_name, role, is_active, is_on_duty')
                 .eq('id', data.user.id)
                 .maybeSingle();
 

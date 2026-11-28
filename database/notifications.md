@@ -6,8 +6,11 @@ Migration: [notification_outbox_tables](../supabase/migrations/20261127204921_no
 The first migration creates the tables. The follow-up
 [connection migration](../supabase/migrations/20261127211459_connect_booking_notification_events.sql)
 connects new booking submissions and approval/denial/readiness transactions to them.
-Neither migration backfills old bookings, toggles duty, starts a dispatcher,
-configures Brevo or sends email.
+The [staff duty migration](../supabase/migrations/20261128074622_staff_duty_notification_assignment.sql)
+adds own-account duty changes and waiting-alert assignment. The
+[Gmail worker migration](../supabase/migrations/20261128174728_gmail_notification_worker.sql)
+adds service-only send claims and acknowledgements. Migrations do not backfill old
+bookings or send email. The server dispatcher runs only when explicitly enabled.
 
 ## Event contract
 
@@ -49,8 +52,32 @@ The worker will still need to recheck eligibility before sending.
 
 New submission alerts get one queued delivery for each currently active, verified,
 unbanned, non-anonymous on-duty admin/lab_aid. If none are eligible, one unassigned
-staff delivery is retained. Duty changes do not yet claim/dispatch those waiting
-rows; that is the next guarded-operation/worker step.
+staff delivery is retained. Switching On duty assigns waiting alerts to that staff
+member. Assignment queues delivery; it does not send mail.
+
+## Staff duty control
+
+The shared navigation shows On duty / Off duty for admin and lab_aid accounts;
+students have no duty control. The saved value comes from the account profile.
+PATCH /api/staff/me/duty accepts only { "isOnDuty": true } or false, authenticated
+with the current user's bearer token. It accepts no target account ID. The guarded
+set_staff_duty RPC independently checks the caller's active, verified staff identity,
+including when invoked directly through Supabase. Ordinary profile writes stay blocked.
+
+The RPC saves an explicit value, so repeating a request does not invert the result.
+On duty locks and assigns waiting unassigned staff alerts, reusing cancelled rows
+when necessary. Existing assigned alerts are not stolen or broadcast again. Off duty
+cancels the caller's safely unsent queued/failed deliveries when another recipient
+already covers the event; otherwise it returns them to the waiting queue for the
+next On duty operation. Sending, uncertain, accepted and delivered rows stay untouched.
+Repeated duty changes preserve the event/recipient and waiting-placeholder constraints.
+Logging out does not automatically change duty status; staff should switch Off duty
+before ending their shift. Duty state is shared across browser sessions.
+
+Duty operations, new staff-alert production and worker claims share a transaction
+advisory lock; waiting rows are also locked during assignment. The worker rechecks
+staff eligibility while claiming each delivery immediately before sending. A failed or
+unconfirmed browser save requires refreshing the saved state before another toggle.
 
 notification_events stores the request link, event type, audience, occurrence ID,
 immutable JSON template snapshot and creation time. Payload must be an object no
@@ -68,7 +95,7 @@ notification_deliveries stores:
 - Parent event/audience and recipient profile/email snapshot.
 - queued, sending, accepted, delivered, failed, uncertain or cancelled status.
 - Attempt count, last/next attempt times and an expiring worker claim token.
-- Brevo message ID, accepted/delivered timestamps and a sanitized error code.
+- Provider/message ID, accepted/delivered timestamps and a sanitized error code.
 - Creation/update timestamps.
 
 Audience must match the parent event. Each event/profile pair is unique. Each
@@ -76,16 +103,15 @@ event can also have at most one unassigned staff placeholder. An unassigned
 placeholder has no profile/email and stays queued until staff become available;
 cancelled unassigned placeholders are permitted for events no longer actionable.
 
-A future duty operation/worker must lock and update that same waiting row when
-assigning it. Recheck active, verified, on-duty staff eligibility in trusted code.
-Use atomic row claims and claim-token checks; the columns alone do not implement
-concurrency control, recipient selection or dispatch.
+Duty operations lock waiting rows when assigning them. Service-only worker claims
+check active, verified, unbanned recipients, staff duty or student ownership, and
+resolve their current Auth email. Unassigned alerts stay waiting for an On duty action.
 
 sending requires a recipient, positive attempt count, last-attempt time and claim
-token/expiry. accepted/delivered require a Brevo message ID and acceptance time.
+token/expiry. accepted/delivered require a provider message ID and acceptance time.
 delivered additionally requires a delivery timestamp.
 
-accepted means Brevo accepted the message; it is not proof of inbox delivery.
+accepted means the provider accepted the message; it is not proof of inbox delivery.
 If a send outcome is ambiguous, use uncertain and reconcile it before resending.
 A claim expiring after an HTTP send must not automatically imply that sending is
 safe to repeat. Do not promise exactly-once external delivery from these tables.
@@ -106,7 +132,10 @@ and recipient history. Store one provider message ID per delivery.
 - The enqueue helper is SECURITY INVOKER in les_private with no EXECUTE grants
   to ordinary clients or service_role. Existing guarded booking definers invoke
   it as their trusted owner. No public arbitrary enqueue API is introduced.
-- No duty-update, claim or dispatch RPC is introduced yet.
+- The duty-update RPC permits only the authenticated caller's staff account.
+- claim_notification and finish_notification are executable only by service_role,
+  through private definers and public invoker wrappers. Ordinary user sessions cannot
+  claim sends or acknowledge results. The server secret key stays in server/.env.
 
 Future booking producers and worker functions must enforce authorization and
 recipient rules. Keep any privileged worker credentials on the server. Do not
@@ -138,9 +167,74 @@ backfilled by this migration.
 
 For a new project using the standalone SQL files, apply the baseline and
 registration migration, notification-table migration, booking-notifications.sql,
-admin-bookings.sql, then student-bookings.sql. For the existing project, use the
+admin-bookings.sql, student-bookings.sql, then staff-duty.sql. For the existing project, use the
 applied versioned connection migration; do not reset the schema.
 
-Next step: implement the guarded duty/claim operations and build the Brevo
-adapter/dispatcher with retries. return.submitted remains reserved until the
-return-submission transaction exists.
+[staff-duty.sql](tests/staff-duty.sql) checks ordinary authenticated admin/aide
+assignment, explicit-value retries, waiting-alert recovery, repeated duty cycles,
+in-flight delivery preservation and student/inactive/unverified caller rejection.
+Its fixtures roll back. API and client service tests cover validation, role checks,
+session ownership and uncertain responses. These tests do not prove simultaneous
+multi-session behavior or external delivery.
+
+## Gmail sending
+
+The project now uses Gmail with Nodemailer instead of the planned Brevo adapter.
+Existing historical Brevo records keep their provider. New deliveries default to
+gmail; unattempted queued Brevo records are converted when first claimed. Old
+attempted Brevo deliveries are not automatically resent through Gmail.
+
+Set these in server/.env (never client/.env):
+
+```dotenv
+EMAIL=your_project_email@gmail.com
+APP_PASSWORD=your_google_app_password
+SUPABASE_SECRET_KEY=sb_secret_your_server_key
+EMAIL_WORKER_ENABLED=false
+```
+
+APP_PASSWORD_NAME is the label in Google and is not used for authentication.
+EMAIL and APP_PASSWORD configure the Gmail transport. A Google App Password is
+required rather than a normal Google password. SUPABASE_URL remains required.
+The existing publishable key and user-scoped clients still handle normal API requests.
+
+Set EMAIL_WORKER_ENABLED=true and restart the server to send real queued alerts.
+The worker runs inside node index.js, polling every 15 seconds and sending one
+delivery per poll. Keep only the server instances that should dispatch enabled.
+Database locks/token checks protect against duplicate claims across instances;
+the per-process guard also prevents overlapping polls. No public send-email route exists.
+Importing the app in tests does not start the worker. Server shutdown stops polling
+and lets an in-flight operation settle. Returning to false and restarting stops
+automatic sending without deleting the queue.
+
+Templates cover new bookings for staff and approval, disapproval and pickup
+readiness for students. Plain text preserves user content without HTML injection.
+Quantities are divided by their stored quantityScale. Approval does not claim that
+items are ready. No return alerts are sent yet: return.submitted remains reserved.
+
+Each send has a three-minute database lease. Explicit SMTP 4xx rejections and
+preconnection failures retry with exponential delay, up to five attempts. Permanent
+SMTP rejections are cancelled; timeouts/disconnections with ambiguous outcomes are
+uncertain. Expired leases also become uncertain. A failed acknowledgement never
+automatically resends an accepted message. Manual reconciliation is required for
+uncertain/exhausted/cancelled deliveries; there is no reconciliation UI yet.
+The deterministic Message-ID helps trace a send but does not guarantee recipient
+deduplication. Gmail acceptance is recorded as accepted; no inbox-delivery webhook
+is implemented. Gmail account limits and hosting SMTP restrictions still apply.
+
+To send one explicitly requested connection test without touching bookings or the queue:
+
+```powershell
+cd server
+npm.cmd run email:test -- recipient@example.com
+```
+
+This command sends a real email even when EMAIL_WORKER_ENABLED=false. It prints only
+sanitized outcomes. A successful SMTP response still needs inbox/spam confirmation.
+Gmail transport documentation: https://nodemailer.com/guides/using-gmail
+
+[gmail-notifications.sql](tests/gmail-notifications.sql) checks service-only access,
+duty eligibility, claim exclusivity, retry delay, current recipient resolution,
+token ownership and expired-claim quarantine. Fixtures roll back and send no mail.
+Server tests mock SMTP/database failures; these do not establish real multi-session
+concurrency, Gmail inbox delivery or future hosting connectivity.

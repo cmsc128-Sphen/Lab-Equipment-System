@@ -108,6 +108,9 @@ begin
             saved_event_id, 'student', booking.requester_id, owner_email
         );
     else
+        -- Serialize recipient selection with duty changes and waiting-alert assignment.
+        perform pg_advisory_xact_lock(hashtextextended('les_staff_notification_assignment', 0));
+
         insert into public.notification_deliveries (
             event_id, audience, recipient_profile_id, recipient_email
         )
