@@ -1,4 +1,4 @@
--- Additive student booking submission. Apply after schema.sql and admin-bookings.sql.
+-- Apply after schema, notification tables, booking-notifications.sql and admin-bookings.sql.
 -- Saves one Pending request and its lines in a single transaction. Stock is not reserved here.
 begin;
 
@@ -140,6 +140,9 @@ begin
             booking.id, stock.id, stock.code, stock.name, stock.type, stock.unit, stock.return_policy, quantity
         );
     end loop;
+
+    -- Outbox failure rolls back the booking and its lines too; replay returns before this point.
+    perform les_private.enqueue_booking_notification(booking.id, 'booking.submitted');
 
     return jsonb_build_object('id', booking.id, 'reference', booking.request_no,
         'status', booking.status, 'createdAt', booking.created_at, 'replayed', false);

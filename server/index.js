@@ -1,8 +1,10 @@
 const app = require('./app');
 
+const { startNotificationWorker } = require('./notifications');
+
 if (require.main === module) {
     try {
-        // INFO before HTTP startup; no external services are initialized.
+        // INFO before HTTP startup; the notification worker starts only when explicitly enabled.
         console.log('[INFO] server.starting');
 
         const port = Number(process.env.PORT || 3000);
@@ -11,12 +13,16 @@ if (require.main === module) {
             throw new Error('PORT must be a valid TCP port.');
         }
 
+        const worker = startNotificationWorker();
+
         const server = app.listen(port, () => {
             // INFO after the listener is ready; port identifies the local service.
             console.log(`[INFO] server.listening port=${server.address().port}`);
         });
 
         server.on('error', () => {
+            void worker?.stop();
+
             // CRITICAL when the listener fails; stop without exposing environment details.
             console.error('[CRITICAL] server.listen_failed nextAction=stop_service');
             process.exitCode = 1;
@@ -25,6 +31,8 @@ if (require.main === module) {
         function shutdown() {
             // INFO on a termination signal; stop accepting new requests and drain existing ones.
             console.log('[INFO] server.stopping');
+
+            void worker?.stop();
 
             const shutdownTimeout = setTimeout(() => {
                 // WARN if requests do not drain within ten seconds; close connections to finish shutdown.
