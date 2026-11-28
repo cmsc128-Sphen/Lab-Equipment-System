@@ -101,7 +101,7 @@ function createBookingsRouter(authenticate = createAuthenticationMiddleware()) {
                 || (!data.replayed && data.status !== 'pending')) throw new Error('Unexpected result');
 
             // INFO only after the database commits the header and lines.
-            console.log(`[INFO] bookings.submit_completed replayed=${Boolean(data.replayed)}`);
+            console.log(`[INFO] bookings.submit_completed replayed=${Boolean(data.replayed)} notification=${data.replayed ? 'unchanged' : 'queued'}`);
 
             return response.status(data.replayed ? 200 : 201).json({
                 id: data.id, reference: data.reference, status: submissionStatuses[data.status], createdAt: data.createdAt,
@@ -288,7 +288,7 @@ function createBookingsRouter(authenticate = createAuthenticationMiddleware()) {
             }
 
             // INFO only after the database commits the decision and stock changes.
-            console.log(`[INFO] bookings.decision_completed action=${action} email=unavailable`);
+            console.log(`[INFO] bookings.decision_completed action=${action} notification=queued`);
 
             return response.status(204).end();
         } catch {
