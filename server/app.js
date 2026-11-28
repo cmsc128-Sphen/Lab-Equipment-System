@@ -14,6 +14,8 @@ const { createInventoryRouter } = require('./inventory');
 
 const { createBookingsRouter } = require('./bookings');
 
+const { createStaffRouter } = require('./staff');
+
 const { apiErrorHandler } = require('./errors');
 
 const app = express();
@@ -53,6 +55,8 @@ app.get('/api/auth/me', createAuthenticationMiddleware(), (request, response) =>
 app.use('/api', createInventoryRouter());
 
 app.use('/api', createBookingsRouter());
+
+app.use('/api', createStaffRouter());
 
 app.use((_request, response) => {
     response.status(404).json({

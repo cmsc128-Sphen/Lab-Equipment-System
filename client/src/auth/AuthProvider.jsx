@@ -5,6 +5,8 @@ import { AuthContext } from './AuthContext.js'
 import { getSupabase } from './supabase.js'
 
 import { loadAccount } from './loadAccount.js'
+
+import { updateStaffDuty } from '../services/staffDuty.js'
 import { clearInventoryCart } from '../student/inventoryCart.js'
 
 export default function AuthProvider({ children }) {
@@ -195,8 +197,29 @@ export default function AuthProvider({ children }) {
         setAccount({ session: null, profile: null, loading: false, error: '' })
     }
 
+    async function setDuty(isOnDuty, signal) {
+        const profileId = account.profile?.id
+
+        const result = await updateStaffDuty({
+            accessToken: account.session?.access_token,
+            profileId,
+            isOnDuty,
+            signal,
+        })
+
+        setAccount((current) => {
+            if (current.profile?.id !== profileId) {
+                return current
+            }
+
+            return { ...current, profile: { ...current.profile, is_on_duty: result.isOnDuty } }
+        })
+
+        return result
+    }
+
     return (
-        <AuthContext.Provider value={{ ...account, signIn, signOut, retryProfile: () => setRetry((value) => value + 1) }}>
+        <AuthContext.Provider value={{ ...account, signIn, signOut, setDuty, retryProfile: () => setRetry((value) => value + 1) }}>
             {children}
         </AuthContext.Provider>
     )
