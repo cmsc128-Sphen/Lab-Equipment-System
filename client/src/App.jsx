@@ -14,6 +14,8 @@ import { homeForRole } from './auth/roles.js'
 
 import AdminDashboard from './admin/AdminDashboard.jsx'
 
+import AdminInventoryRoute from './admin/AdminInventoryRoute.jsx'
+
 import PageNavigation from './components/PageNavigation.jsx'
 
 import StudentBookingRoute from './student/booking/StudentBookingRoute.jsx'
@@ -57,6 +59,7 @@ export function AppRoutes() {
                             <div className="admin-page"><AdminDashboard /></div>
                         } />
                         <Route path="/admin/bookings" element={<Navigate to="/inventory/admin" replace />} />
+                        <Route path="/inventory/admin/items" element={<AdminInventoryRoute />} />
                     </Route>
                 </Route>
                 <Route path="*" element={

@@ -1,6 +1,6 @@
 const express = require('express');
 
-const { createAuthenticationMiddleware } = require('./auth');
+const { createAuthenticationMiddleware, requireRoles } = require('./auth');
 
 const inventoryColumns = [
     'id', 'code', 'name', 'name_lower', 'specification', 'type', 'category_id',
@@ -48,6 +48,25 @@ function toInventoryItem(row) {
         createdAt: row.created_at,
         updatedAt: row.updated_at,
     };
+}
+
+// Same rules as the student catalogue: page 1-10000, limit 1-200, nothing else.
+function parsePagination(query) {
+    const pageText = query.page ?? '1';
+
+    const limitText = query.limit ?? '200';
+
+    const page = Number(pageText);
+
+    const limit = Number(limitText);
+
+    const valid = typeof pageText === 'string' && /^\d+$/.test(pageText)
+        && typeof limitText === 'string' && /^\d+$/.test(limitText)
+        && Number.isInteger(page) && page >= 1 && page <= 10000
+        && Number.isInteger(limit) && limit >= 1 && limit <= 200
+        && Object.keys(query).every((key) => ['page', 'limit'].includes(key));
+
+    return valid ? { page, limit, offset: (page - 1) * limit } : null;
 }
 
 function createInventoryRouter(authenticate = createAuthenticationMiddleware()) {
@@ -103,6 +122,49 @@ function createInventoryRouter(authenticate = createAuthenticationMiddleware()) 
         } catch {
             // ERROR on query/validation failure; omit provider messages and allow a later retry.
             console.error('[ERROR] inventory.fetch_failed nextAction=return_error');
+
+            return response.status(503).json({
+                error: { code: 'INVENTORY_UNAVAILABLE', message: 'Unable to load inventory. Please try again.' },
+            });
+        }
+    });
+
+    // Staff view: every item (including retired ones) with all stock buckets.
+    // Rows are still filtered by the caller's own RLS policies, because the query
+    // runs through the user-scoped client.
+    router.get('/admin/inventory', authenticate, requireRoles('lab_aid', 'admin'), async (request, response) => {
+        const pagination = parsePagination(request.query);
+
+        if (!pagination) {
+            return response.status(400).json({
+                error: { code: 'INVALID_PAGINATION', message: 'Use page 1–10000 and limit 1–200.' },
+            });
+        }
+
+        const { page, limit, offset } = pagination;
+
+        console.log(`[INFO] admin_inventory.fetch_started page=${page} limit=${limit}`);
+
+        try {
+            const { data, count, error } = await request.auth.supabase
+                .from('items')
+                .select(inventoryColumns, { count: 'exact' })
+                .order('name_lower')
+                .order('id')
+                .range(offset, offset + limit - 1)
+                .abortSignal(AbortSignal.timeout(10000));
+
+            if (error || !Array.isArray(data) || !Number.isSafeInteger(count) || count < 0) {
+                throw new Error('The staff inventory could not be retrieved.');
+            }
+
+            const items = data.map(toInventoryItem);
+
+            console.log(`[INFO] admin_inventory.fetch_completed page=${page} count=${items.length} total=${count}`);
+
+            return response.json({ items, total: count, page, limit, truncated: offset + items.length < count });
+        } catch {
+            console.error('[ERROR] admin_inventory.fetch_failed nextAction=return_error');
 
             return response.status(503).json({
                 error: { code: 'INVENTORY_UNAVAILABLE', message: 'Unable to load inventory. Please try again.' },

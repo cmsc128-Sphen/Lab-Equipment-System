@@ -59,7 +59,10 @@ export default function PageNavigation() {
                         <NavLink to="/student/booking">Booking</NavLink>
                     </>
                 ) : (
-                    <NavLink to="/inventory/admin">Booking review</NavLink>
+                    <>
+                        <NavLink to="/inventory/admin" end>Booking review</NavLink>
+                        <NavLink to="/inventory/admin/items">Inventory</NavLink>
+                    </>
                 )}
             </nav>
             <details
