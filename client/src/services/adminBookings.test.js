@@ -34,35 +34,49 @@ test('database hundredths become human quantities and reviewed allocations survi
     assert.equal(toAdminBooking(row).items[0].allocated, 0)
 })
 
-test('all queue pages load with a user token before search and filtering can use them', async () => {
+test('queue page loads with user token, filters, and sort params', async () => {
     const calls = []
 
     const client = createAdminBookingClient({
         getAccessToken: async () => 'user-session',
         fetchImpl: async (url, options) => {
             calls.push({ url, options })
+            const parsed = new URL(url, 'http://local')
+            const page = Number(parsed.searchParams.get('page'))
 
-            const page = Number(new URL(url, 'http://local').searchParams.get('page'))
-
-            return json({ bookings: page === 1 ? Array.from({ length: 200 }, (_, index) => bookingRow(`request-${index}`)) : [bookingRow('request-last')], total: 201, page, truncated: page === 1 })
+            return json({
+                bookings: [bookingRow(`request-${page}`)],
+                total: 25,
+                page,
+                limit: 20,
+                truncated: page === 1,
+                sortBy: parsed.searchParams.get('sortBy'),
+                sortDir: parsed.searchParams.get('sortDir'),
+            })
         },
     })
 
-    assert.equal((await client.load()).length, 201)
+    const result = await client.load({ page: 2, status: 'pending', search: 'REQ-1', sortBy: 'borrow_date', sortDir: 'asc' })
 
-    assert.equal(calls.length, 2)
-
+    assert.equal(result.bookings.length, 1)
+    assert.equal(result.total, 25)
+    assert.equal(result.page, 2)
+    assert.equal(calls.length, 1)
+    assert.match(calls[0].url, /status=pending/)
+    assert.match(calls[0].url, /search=REQ-1/)
+    assert.match(calls[0].url, /sortBy=borrow_date/)
+    assert.match(calls[0].url, /sortDir=asc/)
     assert.equal(calls[0].options.headers.Authorization, 'Bearer user-session')
 })
 
-test('incomplete queues and upstream errors never fall back to demo bookings', async () => {
-    // A short final page must be reported as a failure, not a valid partial queue.
+test('loadDetail fetches a single booking and upstream errors reject cleanly', async () => {
     const client = createAdminBookingClient({
         getAccessToken: async () => 'session',
-        fetchImpl: async () => json({ bookings: [bookingRow()], page: 1, total: 2, truncated: false }),
+        fetchImpl: async () => json({ booking: bookingRow('detail-1') }),
     })
 
-    await assert.rejects(client.load(), /completely/)
+    const detail = await client.loadDetail('detail-1')
+    assert.equal(detail.id, 'detail-1')
 
     const forbidden = createAdminBookingClient({ getAccessToken: async () => 'session', fetchImpl: async () => json({ error: { message: 'Staff only' } }, 403) })
 

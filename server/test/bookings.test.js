@@ -93,26 +93,25 @@ test('student accounts cannot list bookings or save decisions', async (context) 
     assert.equal(queries.length, 0);
 });
 
-test('staff queue reads snapshots and separately paged lines with the user session', async (context) => {
+test('staff queue reads bounded pages and detail endpoint reads lines with the user session', async (context) => {
     const { url, queries } = await fixture(context, { role: 'lab_aid' });
 
-    const response = await fetch(url);
+    const listResponse = await fetch(`${url}?status=pending&sortBy=borrow_date&sortDir=asc`);
+    const listBody = await listResponse.json();
 
-    const body = await response.json();
-
-    assert.equal(response.status, 200);
-
-    assert.equal(body.bookings[0].lines[0].qty_requested, 15050);
-
-    assert.equal(body.truncated, false);
-
+    assert.equal(listResponse.status, 200);
+    assert.equal(listBody.bookings.length, 1);
+    assert.equal(listBody.truncated, false);
     assert.match(queries[0].url.searchParams.get('select'), /requester_snapshot/);
-
-    assert.equal(queries[0].url.searchParams.get('status'), null);
-
-    assert.match(queries[1].url.searchParams.get('request_id'), new RegExp(bookingId));
-
+    assert.equal(queries[0].url.searchParams.get('status'), 'eq.pending');
     assert.equal(new Headers(queries[0].init.headers).get('Authorization'), 'Bearer staff-session');
+
+    const detailResponse = await fetch(`${url}/${bookingId}`);
+    const detailBody = await detailResponse.json();
+
+    assert.equal(detailResponse.status, 200);
+    assert.equal(detailBody.booking.lines[0].qty_requested, 15050);
+    assert.match(queries[2].url.searchParams.get('request_id'), new RegExp(bookingId));
 });
 
 test('empty queues are valid and database failures expose no private provider details', async (context) => {

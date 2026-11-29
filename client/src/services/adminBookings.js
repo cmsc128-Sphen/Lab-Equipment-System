@@ -22,7 +22,7 @@ export function toAdminBooking(row) {
 
     if (!snapshot || !['name', 'id_number', 'email', 'requester_type'].every((key) => typeof snapshot[key] === 'string')
         || typeof row.id !== 'string' || typeof row.request_no !== 'string' || typeof row.updated_at !== 'string'
-        || !bookingStatuses[row.status] || !Array.isArray(row.lines)) {
+        || !bookingStatuses[row.status] || (row.lines !== undefined && !Array.isArray(row.lines))) {
         throw new Error('The booking API returned an invalid request.')
     }
 
@@ -46,7 +46,7 @@ export function toAdminBooking(row) {
         status: bookingStatuses[row.status],
         staffNotes: row.staff_notes || '',
         denialReason: row.denial_reason || '',
-        items: row.lines.map((line) => {
+        items: (row.lines || []).map((line) => {
             if (line.quantity_scale !== 100 || !line.item || !line.item.category) {
                 throw new Error('A booking item could not be loaded. Refresh bookings.')
             }
@@ -103,38 +103,53 @@ export function createAdminBookingClient({ getAccessToken, fetchImpl = fetch }) 
     }
 
     return {
-        async load({ signal } = {}) {
-            const bookings = []
+        async load({
+            page = 1,
+            limit = 20,
+            status = 'all',
+            search = '',
+            sortBy = 'created_at',
+            sortDir = 'desc',
+            signal,
+        } = {}) {
+            const params = new URLSearchParams({
+                page: String(page),
+                limit: String(limit),
+                status,
+                sortBy,
+                sortDir,
+            })
 
-            const seen = new Set()
-
-            let total = null
-
-            for (let page = 1; page <= 25; page += 1) {
-                const result = await request(`?page=${page}`, { signal })
-
-                if (!Array.isArray(result?.bookings) || !Number.isSafeInteger(result.total)
-                    || result.total < 0 || result.total > 5000 || result.page !== page
-                    || typeof result.truncated !== 'boolean' || (total !== null && total !== result.total)) {
-                    throw new Error('The booking queue changed or could not be loaded completely. Refresh bookings.')
-                }
-
-                total = result.total
-
-                for (const row of result.bookings) {
-                    if (seen.has(row.id)) throw new Error('The booking queue changed. Refresh bookings.')
-
-                    seen.add(row.id)
-
-                    bookings.push(toAdminBooking(row))
-                }
-
-                if (!result.truncated && bookings.length === total) return bookings
-
-                if (!result.bookings.length || !result.truncated) break
+            if (search.trim()) {
+                params.set('search', search.trim())
             }
 
-            throw new Error('The booking queue could not be loaded completely. Refresh bookings.')
+            const result = await request(`?${params.toString()}`, { signal })
+
+            if (!Array.isArray(result?.bookings) || !Number.isSafeInteger(result.total)
+                || result.total < 0 || result.page !== page || typeof result.truncated !== 'boolean') {
+                throw new Error('The booking queue could not be loaded completely. Refresh bookings.')
+            }
+
+            return {
+                bookings: result.bookings.map(toAdminBooking),
+                total: result.total,
+                page: result.page,
+                limit: result.limit ?? limit,
+                truncated: result.truncated,
+                sortBy: result.sortBy ?? sortBy,
+                sortDir: result.sortDir ?? sortDir,
+            }
+        },
+
+        async loadDetail(bookingId, { signal } = {}) {
+            const result = await request(`/${bookingId}`, { signal })
+
+            if (!result?.booking) {
+                throw new Error('The booking API returned an invalid request.')
+            }
+
+            return toAdminBooking(result.booking)
         },
 
         async decide(booking, action) {
