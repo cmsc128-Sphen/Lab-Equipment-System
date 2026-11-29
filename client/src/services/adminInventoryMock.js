@@ -16,6 +16,9 @@ const overrides = {
   'autoclave-tabletop': { isActive: false },
 }
 
+// Same ordering as the server (name, then id), so page 1 looks like the real thing.
 export function buildMockAdminItems() {
-  return mockItems.map((item) => ({ ...item, ...overrides[item.id] }))
+  return mockItems
+    .map((item) => ({ ...item, ...overrides[item.id] }))
+    .sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()) || a.id.localeCompare(b.id))
 }

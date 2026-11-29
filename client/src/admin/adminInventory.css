@@ -1,6 +1,6 @@
-/* Staff inventory page. Everything is scoped under .admin-inventory-page and
-   every class is prefixed "ai-" so it cannot collide with admin.css, which is
-   loaded globally. Colours come from the tokens in index.css.
+/* Staff inventory page ("Manage inventory", Figma B1). Everything is scoped under
+   .admin-inventory-page and every class is prefixed "ai-" so it cannot collide with
+   admin.css, which is loaded globally. Colours come from the tokens in index.css.
    If the booking review page is magnified (zoom), add the same zoom here. */
 
 .admin-inventory-page {
@@ -11,34 +11,26 @@
 }
 
 .admin-inventory-page .ai-page {
-  max-width: 1500px;
+  max-width: 1400px;
   margin: 0 auto;
-  padding: 24px 28px 40px;
-}
-
-.admin-inventory-page .ai-title-row {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 16px;
+  padding: 28px 32px 48px;
 }
 
 .admin-inventory-page .ai-title-row h1 {
   margin: 0;
-  font-size: 24px;
+  font-size: 26px;
   font-weight: 600;
 }
 
 .admin-inventory-page .ai-title-row p {
-  margin: 4px 0 0;
+  margin: 6px 0 20px;
   color: var(--muted, #5f6b65);
 }
 
 /* Buttons */
 .admin-inventory-page .ai-button {
-  min-height: 36px;
-  padding: 0 14px;
+  min-height: 38px;
+  padding: 0 16px;
   color: #fff;
   background: var(--green, #20785e);
   border: 1px solid var(--green, #20785e);
@@ -51,72 +43,78 @@
 }
 
 .admin-inventory-page .ai-button:disabled {
-  cursor: default;
-  opacity: 0.6;
+  cursor: not-allowed;
+  opacity: 0.55;
 }
 
-.admin-inventory-page .ai-button-quiet {
+.admin-inventory-page .ai-action {
+  min-width: 108px;
+  min-height: 34px;
+  padding: 0 12px;
   color: var(--green, #20785e);
   background: var(--surface, #fff);
+  border: 1px solid var(--green, #20785e);
+  border-radius: 4px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
-.admin-inventory-page .ai-button-quiet:hover:not(:disabled) {
+.admin-inventory-page .ai-action:hover:not(:disabled) {
   background: var(--green-soft, #edf7f2);
 }
 
-/* Filter toolbar */
+.admin-inventory-page .ai-action:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+/* Toolbar */
 .admin-inventory-page .ai-toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
-  gap: 12px 16px;
-  padding: 14px 16px;
-  margin-bottom: 16px;
-  background: var(--surface, #fff);
-  border: 1px solid var(--line, #e8ede9);
-  border-radius: 6px;
+  gap: 12px 20px;
+  margin-bottom: 18px;
 }
 
 .admin-inventory-page .ai-field {
   display: grid;
-  gap: 4px;
-  color: var(--muted, #5f6b65);
-  font-size: 12px;
-  font-weight: 600;
+  gap: 6px;
+  color: var(--ink, #17231f);
+  font-size: 13px;
 }
 
 .admin-inventory-page .ai-search {
-  flex: 1 1 260px;
+  flex: 1 1 320px;
 }
 
 .admin-inventory-page .ai-field input,
-.admin-inventory-page .ai-field select,
-.admin-inventory-page .ai-per-page select {
-  min-height: 36px;
-  padding: 0 10px;
+.admin-inventory-page .ai-field select {
+  min-height: 38px;
+  min-width: 170px;
+  padding: 0 12px;
   color: var(--ink, #17231f);
   background: var(--surface, #fff);
   border: 1px solid #c9d1cc;
   border-radius: 4px;
   font-size: 14px;
-  font-weight: 400;
 }
 
-.admin-inventory-page .ai-check {
-  display: flex;
-  min-height: 36px;
-  align-items: center;
-  gap: 8px;
+.admin-inventory-page .ai-add {
+  margin-left: auto;
 }
 
-/* Layout: list + detail */
-.admin-inventory-page .ai-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 340px;
-  gap: 16px;
-  align-items: start;
+/* Partial-load notice */
+.admin-inventory-page .ai-notice {
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  color: #7a4b00;
+  background: #fff4dc;
+  border: 1px solid #ecd9a8;
+  border-radius: 4px;
 }
 
+/* List card */
 .admin-inventory-page .ai-list-panel,
 .admin-inventory-page .ai-detail {
   background: var(--surface, #fff);
@@ -124,27 +122,43 @@
   border-radius: 6px;
 }
 
+.admin-inventory-page .ai-list-panel {
+  padding: 18px 18px 8px;
+}
+
+.admin-inventory-page .ai-list-title {
+  margin: 0 0 14px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
 .admin-inventory-page .ai-table-scroll {
   overflow-x: auto;
+  border: 1px solid var(--line, #e8ede9);
+  border-radius: 4px;
 }
 
 .admin-inventory-page .ai-table {
   width: 100%;
-  min-width: 760px;
+  min-width: 900px;
   border-collapse: collapse;
   text-align: left;
 }
 
 .admin-inventory-page .ai-table th,
 .admin-inventory-page .ai-table td {
-  padding: 10px 12px;
+  padding: 12px 14px;
   border-bottom: 1px solid var(--line, #e8ede9);
   vertical-align: middle;
 }
 
+.admin-inventory-page .ai-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
 .admin-inventory-page .ai-table th {
-  color: var(--muted, #5f6b65);
-  background: var(--canvas, #f5f7f5);
+  color: var(--ink, #17231f);
+  background: var(--green-soft, #edf7f2);
   font-size: 12px;
   font-weight: 600;
 }
@@ -165,8 +179,7 @@
 
 .admin-inventory-page .ai-item-button {
   display: grid;
-  gap: 2px;
-  width: 100%;
+  gap: 3px;
   padding: 0;
   color: inherit;
   background: none;
@@ -175,13 +188,13 @@
 }
 
 .admin-inventory-page .ai-item-name {
+  color: var(--green, #20785e);
   font-weight: 600;
 }
 
 .admin-inventory-page .ai-item-meta {
   color: var(--muted, #5f6b65);
-  font-size: 12px;
-  text-transform: capitalize;
+  font-size: 11px;
 }
 
 .admin-inventory-page .ai-table td.ai-damaged {
@@ -189,29 +202,21 @@
   font-weight: 700;
 }
 
-/* Status pills (text + dot, never colour alone) */
+/* Availability pills (icon + text, never colour alone) */
 .admin-inventory-page .ai-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 9px;
+  display: inline-block;
+  min-width: 112px;
+  padding: 4px 9px;
   border-radius: 3px;
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
 }
 
-.admin-inventory-page .ai-status-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: currentcolor;
-}
-
 .admin-inventory-page .ai-status-available { color: #175c49; background: #edf7f2; }
 .admin-inventory-page .ai-status-low-stock { color: #7a4b00; background: #fff4dc; }
 .admin-inventory-page .ai-status-in-use { color: #24467a; background: #e8f0fb; }
-.admin-inventory-page .ai-status-out-of-stock { color: #8c3030; background: #f8eeee; }
+.admin-inventory-page .ai-status-out-of-stock { color: #8c3030; background: #fbe6e6; }
 .admin-inventory-page .ai-status-retired { color: #4a524e; background: #e7ebe8; }
 
 /* Table messages */
@@ -229,26 +234,16 @@
   margin: 0 0 10px;
 }
 
-/* Footer and pagination */
+/* Footer, pagination, footnote */
 .admin-inventory-page .ai-footer {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 14px;
+  padding: 14px 2px 6px;
   color: var(--muted, #5f6b65);
-  font-size: 13px;
-}
-
-.admin-inventory-page .ai-per-page {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.admin-inventory-page .ai-per-page select {
-  min-height: 30px;
+  font-size: 12px;
 }
 
 .admin-inventory-page .ai-pagination {
@@ -258,12 +253,14 @@
 }
 
 .admin-inventory-page .ai-pagination button {
-  min-width: 32px;
-  height: 32px;
-  color: var(--ink, #17231f);
+  min-width: 36px;
+  height: 36px;
+  padding: 0 14px;
+  color: var(--green, #20785e);
   background: var(--surface, #fff);
-  border: 1px solid #c9d1cc;
+  border: 1px solid var(--green, #20785e);
   border-radius: 4px;
+  font-weight: 600;
 }
 
 .admin-inventory-page .ai-pagination button:hover:not(:disabled) {
@@ -271,17 +268,25 @@
 }
 
 .admin-inventory-page .ai-pagination button:disabled {
-  cursor: default;
+  cursor: not-allowed;
   opacity: 0.5;
 }
 
-/* Detail panel */
-.admin-inventory-page .ai-detail {
-  padding: 16px;
+.admin-inventory-page .ai-pagination button.ai-page-active {
+  color: #fff;
+  background: var(--green, #20785e);
 }
 
-.admin-inventory-page .ai-detail-empty {
+.admin-inventory-page .ai-footnote {
+  margin: 4px 2px 14px;
   color: var(--muted, #5f6b65);
+  font-size: 12px;
+}
+
+/* Detail section (shown under the list when an item is selected) */
+.admin-inventory-page .ai-detail {
+  margin-top: 18px;
+  padding: 18px;
 }
 
 .admin-inventory-page .ai-detail h2 {
@@ -303,9 +308,15 @@
   font-size: 12px;
 }
 
+.admin-inventory-page .ai-detail-side {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
 .admin-inventory-page .ai-balances {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
   gap: 8px;
 }
 
@@ -347,7 +358,8 @@
 
 .admin-inventory-page .ai-facts {
   display: grid;
-  gap: 6px;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 6px 24px;
   margin: 0 0 14px;
 }
 
@@ -381,19 +393,12 @@
   font-size: 13px;
 }
 
-@media (max-width: 1100px) {
-  .admin-inventory-page .ai-layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
 @media (max-width: 700px) {
   .admin-inventory-page .ai-page {
     padding: 16px 12px 32px;
   }
 
-  .admin-inventory-page .ai-title-row {
-    align-items: flex-start;
-    flex-direction: column;
+  .admin-inventory-page .ai-add {
+    margin-left: 0;
   }
 }

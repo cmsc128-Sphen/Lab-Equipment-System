@@ -3,7 +3,7 @@ import { buildMockAdminItems } from './adminInventoryMock.js'
 const USE_MOCK_DATA = import.meta.env?.VITE_USE_MOCK_DATA === 'true'
 
 // PLACEHOLDER CONTRACT: agree the real path and fields with JD before wiring.
-//   GET /api/admin/inventory  ->  { items: [ ... ] }  (staff only, includes retired items)
+//   GET /api/admin/inventory  ->  { items: [ ... ], total, page, limit, truncated }  (staff only, includes retired items)
 //   item: {
 //     id, code, name, type, categoryId, categoryName, unit, quantityScale,
 //     stock: { available, reserved, checkedOut, unusable },   // integers, hundredths of the unit
@@ -47,6 +47,7 @@ export function normalizeAdminItem(raw) {
     },
     lowStockThreshold: raw.lowStockThreshold ?? (unit === 'pcs' ? 200 : 5000),
     isActive: raw.isActive !== false,
+    returnPolicy: raw.returnPolicy ?? null,
   }
 }
 
@@ -58,7 +59,7 @@ export function createAdminInventoryClient({
 } = {}) {
   return {
     async load({ signal } = {}) {
-      if (useMock) return buildMockAdminItems().map(normalizeAdminItem)
+      if (useMock) return { items: buildMockAdminItems().map(normalizeAdminItem), truncated: false }
 
       const token = await getAccessToken()
       if (!token) throw new Error('You must be signed in to load inventory.')
@@ -77,7 +78,7 @@ export function createAdminInventoryClient({
       const body = await response.json()
       if (!Array.isArray(body.items)) throw new Error('The inventory API returned an invalid response.')
 
-      return body.items.map(normalizeAdminItem)
+      return { items: body.items.map(normalizeAdminItem), truncated: body.truncated === true }
     },
   }
 }

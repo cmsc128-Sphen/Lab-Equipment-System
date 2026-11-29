@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { getIdToken } from '../auth/getIdToken.js'
 
@@ -10,20 +10,26 @@ import {
   filterAdminItems,
   formatQuantity,
   getItemStatus,
+  isReturnable,
   itemStatuses,
+  pageNumbers,
   paginate,
+  rowAction,
   statusLabels,
 } from './adminInventoryFilters.js'
 
 import './adminInventory.css'
 
+const PAGE_SIZE = 10
+
 const inventoryClient = createAdminInventoryClient({ getAccessToken: getIdToken })
+
+const capitalize = (value) => value.charAt(0).toUpperCase() + value.slice(1)
 
 function StatusPill({ status }) {
   return (
     <span className={`ai-status ai-status-${status.replaceAll('_', '-')}`}>
-      <span aria-hidden="true" className="ai-status-dot" />
-      {statusLabels[status]}
+      <span aria-hidden="true">ⓘ</span> {statusLabels[status]}
     </span>
   )
 }
@@ -37,11 +43,10 @@ function Balance({ label, value, tone }) {
   )
 }
 
-function ItemDetail({ item }) {
+function ItemDetail({ item, onClose }) {
   const { available, reserved, checkedOut, unusable } = item.stock
   const total = available + reserved + checkedOut + unusable
   const show = (amount) => formatQuantity(amount, item.quantityScale, item.unit)
-  const status = getItemStatus(item)
 
   return (
     <section aria-label="Selected item details" className="ai-detail">
@@ -50,13 +55,16 @@ function ItemDetail({ item }) {
           <h2>{item.name}</h2>
           <p>{item.code}</p>
         </div>
-        <StatusPill status={status} />
+        <div className="ai-detail-side">
+          <StatusPill status={getItemStatus(item)} />
+          <button className="ai-action" onClick={onClose} type="button">Close</button>
+        </div>
       </div>
 
       <div className="ai-balances">
         <Balance label="Good, available" value={show(available)} />
         <Balance label="Reserved" value={show(reserved)} />
-        <Balance label="Borrowed" value={show(checkedOut)} />
+        <Balance label="Borrowed" value={isReturnable(item) ? show(checkedOut) : 'Not returnable'} />
         <Balance label="Damaged" tone={unusable > 0 ? 'ai-balance-damaged' : ''} value={show(unusable)} />
         <Balance label="Total on record" value={show(total)} />
       </div>
@@ -88,23 +96,24 @@ function AdminInventoryPage() {
   const [items, setItems] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [truncated, setTruncated] = useState(false)
   const [refreshVersion, setRefreshVersion] = useState(0)
   const [query, setQuery] = useState('')
-  const [category, setCategory] = useState('All')
+  const [type, setType] = useState('All')
   const [status, setStatus] = useState('All')
-  const [damagedOnly, setDamagedOnly] = useState(false)
-  const [perPage, setPerPage] = useState(15)
   const [page, setPage] = useState(1)
   const [selectedId, setSelectedId] = useState(null)
+  const detailRef = useRef(null)
 
   useEffect(() => {
     const controller = new AbortController()
 
     inventoryClient.load({ signal: controller.signal })
-      .then((rows) => {
+      .then(({ items: rows, truncated: partial }) => {
         if (controller.signal.aborted) return
 
         setItems(rows)
+        setTruncated(partial)
         setError('')
         setLoading(false)
         setSelectedId((current) => (rows.some((row) => row.id === current) ? current : null))
@@ -113,6 +122,7 @@ function AdminInventoryPage() {
         if (controller.signal.aborted) return
 
         setItems([])
+        setTruncated(false)
         setError(loadError.message)
         setLoading(false)
       })
@@ -120,7 +130,11 @@ function AdminInventoryPage() {
     return () => controller.abort()
   }, [refreshVersion])
 
-  function refreshInventory() {
+  useEffect(() => {
+    if (selectedId) detailRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' })
+  }, [selectedId])
+
+  function retry() {
     setLoading(true)
     setError('')
     setRefreshVersion((version) => version + 1)
@@ -133,194 +147,186 @@ function AdminInventoryPage() {
     }
   }
 
-  function resetFilters() {
-    setQuery('')
-    setCategory('All')
-    setStatus('All')
-    setDamagedOnly(false)
-    setPage(1)
-  }
-
-  const categories = useMemo(
-    () => [...new Set(items.map((item) => item.categoryName))].sort((a, b) => a.localeCompare(b)),
-    [items],
-  )
+  const types = useMemo(() => [...new Set(items.map((item) => item.type))].sort(), [items])
   const filtered = useMemo(
-    () => filterAdminItems(items, { query, category, status, damagedOnly }),
-    [items, query, category, status, damagedOnly],
+    () => filterAdminItems(items, { query, type, status }),
+    [items, query, type, status],
   )
-  const paged = paginate(filtered, page, perPage)
+  const paged = paginate(filtered, page, PAGE_SIZE)
   const viewState = getInventoryState({ loading, error, items })
   const selectedItem = items.find((item) => item.id === selectedId) ?? null
-  const hasActiveFilters = query.trim() !== '' || category !== 'All' || status !== 'All' || damagedOnly
-  const showCount = viewState === 'ready'
+  const ready = viewState === 'ready'
 
   return (
     <main className="ai-page" id="staff-inventory">
       <section className="ai-title-row">
-        <div>
-          <h1>Inventory management</h1>
-          <p>See good, reserved, borrowed and damaged balances for every item.</p>
-        </div>
-        <button className="ai-button" disabled={loading} onClick={refreshInventory} type="button">
-          {loading ? 'Loading...' : 'Refresh inventory'}
-        </button>
+        <h1>Manage inventory</h1>
+        <p>Review stock balances and make authorized adjustments with a recorded reason.</p>
       </section>
 
       <section aria-label="Inventory filters" className="ai-toolbar">
         <label className="ai-field ai-search">
-          <span>Search</span>
+          <span>Find an item</span>
           <input
             onChange={(event) => changeFilter(setQuery)(event.target.value)}
-            placeholder="Name, code, category or type"
+            placeholder="Search item name or code"
             type="search"
             value={query}
           />
         </label>
         <label className="ai-field">
-          <span>Category</span>
-          <select onChange={(event) => changeFilter(setCategory)(event.target.value)} value={category}>
-            <option value="All">All categories</option>
-            {categories.map((name) => <option key={name} value={name}>{name}</option>)}
+          <span>Item type</span>
+          <select onChange={(event) => changeFilter(setType)(event.target.value)} value={type}>
+            <option value="All">All types</option>
+            {types.map((value) => <option key={value} value={value}>{capitalize(value)}</option>)}
           </select>
         </label>
         <label className="ai-field">
-          <span>Status</span>
+          <span>Availability</span>
           <select onChange={(event) => changeFilter(setStatus)(event.target.value)} value={status}>
-            <option value="All">All statuses</option>
+            <option value="All">All</option>
             {itemStatuses.map((value) => <option key={value} value={value}>{statusLabels[value]}</option>)}
           </select>
         </label>
-        <label className="ai-check">
-          <input
-            checked={damagedOnly}
-            onChange={(event) => changeFilter(setDamagedOnly)(event.target.checked)}
-            type="checkbox"
-          />
-          <span>Has damaged units</span>
-        </label>
-        <button className="ai-button ai-button-quiet" disabled={!hasActiveFilters} onClick={resetFilters} type="button">
-          Reset filters
+        <button
+          className="ai-button ai-add"
+          disabled
+          title="Adding items is built in S4-21"
+          type="button"
+        >
+          Add inventory item
         </button>
       </section>
 
-      <div className="ai-layout">
-        <section aria-label="Inventory list" className="ai-list-panel">
-          <div className="ai-table-scroll">
-            <table className="ai-table">
-              <thead>
-                <tr>
-                  <th scope="col">Item</th>
-                  <th scope="col">Category</th>
-                  <th className="ai-num" scope="col">Good, available</th>
-                  <th className="ai-num" scope="col">Reserved</th>
-                  <th className="ai-num" scope="col">Borrowed</th>
-                  <th className="ai-num" scope="col">Damaged</th>
-                  <th scope="col">Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {viewState === 'loading' && (
-                  <tr><td className="ai-message" colSpan="7" role="status">Loading inventory...</td></tr>
-                )}
-                {viewState === 'error' && (
-                  <tr>
-                    <td className="ai-message ai-message-error" colSpan="7" role="alert">
-                      <p>{error}</p>
-                      <button className="ai-button" onClick={refreshInventory} type="button">Try again</button>
-                    </td>
-                  </tr>
-                )}
-                {viewState === 'empty' && (
-                  <tr><td className="ai-message" colSpan="7">No inventory items have been added yet.</td></tr>
-                )}
-                {viewState === 'ready' && filtered.length === 0 && (
-                  <tr><td className="ai-message" colSpan="7">No items match these filters.</td></tr>
-                )}
-                {viewState === 'ready' && paged.items.map((item) => {
-                  const show = (amount) => formatQuantity(amount, item.quantityScale, item.unit)
+      {truncated && ready && (
+        <p className="ai-notice" role="status">
+          Only the first {items.length} items were loaded, so search and filters may be incomplete.
+        </p>
+      )}
 
-                  return (
-                    <tr
-                      className={item.id === selectedId ? 'ai-selected' : ''}
-                      key={item.id}
-                      onClick={() => setSelectedId(item.id)}
-                    >
-                      <td>
+      <section aria-label="Inventory list" className="ai-list-panel">
+        <h2 className="ai-list-title">Equipment, chemicals and supplies</h2>
+
+        <div className="ai-table-scroll">
+          <table className="ai-table">
+            <thead>
+              <tr>
+                <th scope="col">Item</th>
+                <th scope="col">Type</th>
+                <th className="ai-num" scope="col">Available</th>
+                <th className="ai-num" scope="col">Reserved</th>
+                <th className="ai-num" scope="col">Borrowed</th>
+                <th className="ai-num" scope="col">Damaged</th>
+                <th scope="col">Availability</th>
+                <th scope="col">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {viewState === 'loading' && (
+                <tr><td className="ai-message" colSpan="8" role="status">Loading inventory...</td></tr>
+              )}
+              {viewState === 'error' && (
+                <tr>
+                  <td className="ai-message ai-message-error" colSpan="8" role="alert">
+                    <p>{error}</p>
+                    <button className="ai-button" onClick={retry} type="button">Try again</button>
+                  </td>
+                </tr>
+              )}
+              {viewState === 'empty' && (
+                <tr><td className="ai-message" colSpan="8">No inventory items have been added yet.</td></tr>
+              )}
+              {ready && filtered.length === 0 && (
+                <tr><td className="ai-message" colSpan="8">No items match these filters.</td></tr>
+              )}
+              {ready && paged.items.map((item) => {
+                const show = (amount) => formatQuantity(amount, item.quantityScale, item.unit)
+
+                return (
+                  <tr className={item.id === selectedId ? 'ai-selected' : ''} key={item.id}>
+                    <td>
+                      <button
+                        aria-current={item.id === selectedId ? 'true' : undefined}
+                        className="ai-item-button"
+                        onClick={() => setSelectedId(item.id)}
+                        type="button"
+                      >
+                        <span className="ai-item-name">{item.name}</span>
+                        <span className="ai-item-meta">{item.code}</span>
+                      </button>
+                    </td>
+                    <td>{capitalize(item.type)}</td>
+                    <td className="ai-num">{show(item.stock.available)}</td>
+                    <td className="ai-num">{show(item.stock.reserved)}</td>
+                    <td className="ai-num">{isReturnable(item) ? show(item.stock.checkedOut) : 'Not returnable'}</td>
+                    <td className={`ai-num ${item.stock.unusable > 0 ? 'ai-damaged' : ''}`}>
+                      {show(item.stock.unusable)}
+                    </td>
+                    <td><StatusPill status={getItemStatus(item)} /></td>
+                    <td>
+                      {rowAction(item) === 'adjust' ? (
                         <button
-                          aria-current={item.id === selectedId ? 'true' : undefined}
-                          className="ai-item-button"
-                          onClick={() => setSelectedId(item.id)}
+                          className="ai-action"
+                          disabled
+                          title="Stock adjustment is built in S4-23"
                           type="button"
                         >
-                          <span className="ai-item-name">{item.name}</span>
-                          <span className="ai-item-meta">{item.code} · {item.type}</span>
+                          Adjust stock
                         </button>
-                      </td>
-                      <td>{item.categoryName}</td>
-                      <td className="ai-num">{show(item.stock.available)}</td>
-                      <td className="ai-num">{show(item.stock.reserved)}</td>
-                      <td className="ai-num">{show(item.stock.checkedOut)}</td>
-                      <td className={`ai-num ${item.stock.unusable > 0 ? 'ai-damaged' : ''}`}>
-                        {show(item.stock.unusable)}
-                      </td>
-                      <td><StatusPill status={getItemStatus(item)} /></td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
+                      ) : (
+                        <button className="ai-action" onClick={() => setSelectedId(item.id)} type="button">
+                          View item
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
 
-          <footer className="ai-footer">
-            <span>
-              Showing <strong>{showCount ? paged.rangeStart : 0}–{showCount ? paged.rangeEnd : 0}</strong> of{' '}
-              <strong>{showCount ? paged.total : 0}</strong> items
-            </span>
-            <label className="ai-per-page">
-              <span>Per page</span>
-              <select
-                onChange={(event) => {
-                  setPerPage(Number(event.target.value))
-                  setPage(1)
-                }}
-                value={perPage}
-              >
-                <option value="15">15</option>
-                <option value="25">25</option>
-                <option value="50">50</option>
-              </select>
-            </label>
-            <div aria-label="Inventory pagination" className="ai-pagination">
-              <button
-                aria-label="Previous page"
-                disabled={!showCount || paged.page === 1}
-                onClick={() => setPage(paged.page - 1)}
-                type="button"
-              >
-                ‹
-              </button>
-              <span>Page {paged.page} of {paged.totalPages}</span>
-              <button
-                aria-label="Next page"
-                disabled={!showCount || paged.page === paged.totalPages}
-                onClick={() => setPage(paged.page + 1)}
-                type="button"
-              >
-                ›
-              </button>
-            </div>
-          </footer>
-        </section>
+        <footer className="ai-footer">
+          <span>
+            Showing <strong>{ready ? paged.rangeStart : 0}–{ready ? paged.rangeEnd : 0}</strong> of{' '}
+            <strong>{ready ? paged.total : 0}</strong> items
+          </span>
+          <nav aria-label="Inventory pagination" className="ai-pagination">
+            <button disabled={!ready || paged.page === 1} onClick={() => setPage(paged.page - 1)} type="button">
+              Previous
+            </button>
+            {pageNumbers(paged.page, paged.totalPages).map((number, index) =>
+              number === '…' ? (
+                <span aria-hidden="true" key={`gap-${index}`}>…</span>
+              ) : (
+                <button
+                  aria-current={number === paged.page ? 'page' : undefined}
+                  className={number === paged.page ? 'ai-page-active' : ''}
+                  disabled={!ready}
+                  key={number}
+                  onClick={() => setPage(number)}
+                  type="button"
+                >
+                  {number}
+                </button>
+              ),
+            )}
+            <button
+              disabled={!ready || paged.page === paged.totalPages}
+              onClick={() => setPage(paged.page + 1)}
+              type="button"
+            >
+              Next
+            </button>
+          </nav>
+        </footer>
+        <p className="ai-footnote">
+          Stock adjustments require a reason. Reserved and borrowed stock cannot be silently removed.
+        </p>
+      </section>
 
-        {selectedItem ? (
-          <ItemDetail item={selectedItem} />
-        ) : (
-          <section aria-label="Selected item details" className="ai-detail ai-detail-empty">
-            <h2>No item selected</h2>
-            <p>Choose an item from the list to see its balances.</p>
-          </section>
-        )}
+      <div ref={detailRef}>
+        {selectedItem && <ItemDetail item={selectedItem} onClose={() => setSelectedId(null)} />}
       </div>
     </main>
   )
