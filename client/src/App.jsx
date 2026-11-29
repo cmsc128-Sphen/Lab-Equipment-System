@@ -6,6 +6,10 @@ import LoginPage from './auth/LoginPage.jsx'
 
 import RegisterPage from './auth/RegisterPage.jsx'
 
+import ForgotPasswordPage from './auth/ForgotPasswordPage.jsx'
+
+import ResetPasswordPage from './auth/ResetPasswordPage.jsx'
+
 import RequireAuth from './auth/RequireAuth.jsx'
 
 import { useAuth } from './auth/AuthContext.js'
@@ -55,6 +59,8 @@ export function AppRoutes() {
             <Routes>
                 <Route path="/login" element={<LoginPage />} />
                 <Route path="/register" element={<RegisterPage />} />
+                <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+                <Route path="/reset-password" element={<ResetPasswordPage />} />
                 <Route element={<RequireAuth />}>
                     <Route path="/" element={<AccountHome />} />
                     <Route path="/inventory" element={<AccountHome />} />

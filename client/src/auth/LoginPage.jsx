@@ -89,6 +89,7 @@ export default function LoginPage() {
                             <label htmlFor="login-password">Password</label>
                             <input id="login-password" name="password" type="password" autoComplete="current-password" required
                                 value={password} onChange={(event) => setPassword(event.target.value)} disabled={submitting} />
+                            <p className="login-forgot-password"><Link to="/forgot-password">Forgot password?</Link></p>
                             <button type="submit" disabled={submitting}>{submitting ? 'Logging in…' : 'Log in'}</button>
                         </form>
                     )}
