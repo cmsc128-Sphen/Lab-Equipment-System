@@ -282,7 +282,7 @@ function AdminDashboard() {
 
             <div className="sort-controls" aria-label="Sort bookings">
               <label className="sort-field">
-                <span>Sort by</span>
+                <span>Sort by:</span>
                 <select
                   aria-label="Sort by"
                   onChange={(event) => updateSort(event.target.value)}
@@ -299,7 +299,7 @@ function AdminDashboard() {
                 onClick={() => updateSort(sortBy, sortDir === 'asc' ? 'desc' : 'asc')}
                 type="button"
               >
-                {sortDir === 'asc' ? activeSortOption.ascLabel : activeSortOption.descLabel}
+                {sortDir === 'asc' ? `↑ ${activeSortOption.ascLabel}` : `↓ ${activeSortOption.descLabel}`}
               </button>
             </div>
 
