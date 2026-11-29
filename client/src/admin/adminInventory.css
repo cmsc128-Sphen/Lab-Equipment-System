@@ -402,3 +402,131 @@
     margin-left: 0;
   }
 }
+
+.admin-inventory-page .ai-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(18, 30, 24, 0.45);
+}
+
+.admin-inventory-page .ai-modal {
+  width: 100%;
+  max-width: 560px;
+  padding: 28px;
+  border-radius: 12px;
+  background: #ffffff;
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.22);
+}
+
+.admin-inventory-page .ai-modal h2 {
+  margin: 0 0 12px;
+  font-size: 20px;
+}
+
+.admin-inventory-page .ai-modal-item {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.admin-inventory-page .ai-modal-meta {
+  margin: 2px 0 16px;
+  color: var(--muted, #5f6b65);
+  font-size: 13px;
+}
+
+.admin-inventory-page .ai-modal-banner {
+  margin-bottom: 16px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.admin-inventory-page .ai-modal-banner-info {
+  background: #eff5fc;
+  color: #2b4c7e;
+}
+
+.admin-inventory-page .ai-modal-banner-warn {
+  background: #fef6e4;
+  color: #7c4d00;
+}
+
+.admin-inventory-page .ai-modal-banner-error {
+  background: #fdf0ef;
+  color: #a62626;
+}
+
+.admin-inventory-page .ai-modal-summary {
+  margin-bottom: 16px;
+  font-size: 14px;
+}
+
+.admin-inventory-page .ai-modal-summary p {
+  margin: 0 0 6px;
+}
+
+.admin-inventory-page .ai-modal-preview {
+  margin: 4px 0 0;
+  color: #1f5c3a;
+  font-weight: 700;
+  font-size: 14px;
+}
+
+.admin-inventory-page .ai-modal-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.admin-inventory-page .ai-modal-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+.admin-inventory-page .ai-modal .ai-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.admin-inventory-page .ai-modal .ai-field span {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.admin-inventory-page .ai-modal .ai-field input,
+.admin-inventory-page .ai-modal .ai-field select {
+  padding: 9px 12px;
+  border: 1px solid #cdd5d0;
+  border-radius: 6px;
+  font-size: 14px;
+}
+
+.admin-inventory-page .ai-modal .ai-field small {
+  color: var(--muted, #5f6b65);
+  font-size: 12px;
+}
+
+.admin-inventory-page .ai-modal-reason-readonly {
+  margin: 0;
+  padding: 9px 12px;
+  border: 1px solid #e1e6e3;
+  border-radius: 6px;
+  background: #f8faf9;
+  font-size: 14px;
+}
+
+.admin-inventory-page .ai-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 22px;
+}

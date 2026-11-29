@@ -48,6 +48,7 @@ export function normalizeAdminItem(raw) {
     lowStockThreshold: raw.lowStockThreshold ?? (unit === 'pcs' ? 200 : 5000),
     isActive: raw.isActive !== false,
     returnPolicy: raw.returnPolicy ?? null,
+    updatedAt: raw.updatedAt ?? null,
   }
 }
 
@@ -79,6 +80,44 @@ export function createAdminInventoryClient({
       if (!Array.isArray(body.items)) throw new Error('The inventory API returned an invalid response.')
 
       return { items: body.items.map(normalizeAdminItem), truncated: body.truncated === true }
+    },
+
+    async adjustStock({ id, adjustmentType, quantity, expectedUpdatedAt, reason, signal } = {}) {
+      if (useMock) {
+        return {
+          ok: true,
+          result: {
+            itemId: id,
+            stock: { available: 0, reserved: 0, checked_out: 0, unusable: 0, total: 0 },
+            updatedAt: new Date().toISOString(),
+          },
+        }
+      }
+
+      const token = await getAccessToken()
+      if (!token) throw new Error('You must be signed in to adjust inventory.')
+
+      const response = await fetchImpl(`${endpoint}/${encodeURIComponent(id)}/adjust`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ adjustmentType, quantity, expectedUpdatedAt, reason }),
+        signal,
+      })
+
+      const body = await response.json().catch(() => ({}))
+
+      if (!response.ok) {
+        const err = new Error(body?.error?.message ?? `Failed to adjust stock (${response.status}).`)
+        err.code = body?.error?.code ?? ''
+        err.status = response.status
+        err.currentStock = body?.error?.currentStock ?? null
+        throw err
+      }
+
+      return body
     },
   }
 }

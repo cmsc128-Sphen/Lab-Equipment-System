@@ -172,6 +172,71 @@ function createInventoryRouter(authenticate = createAuthenticationMiddleware()) 
         }
     });
 
+    router.post('/admin/inventory/:id/adjust', authenticate, requireRoles('lab_aid', 'admin'), async (request, response) => {
+        const { id } = request.params;
+        const { adjustmentType, quantity, expectedUpdatedAt, reason } = request.body ?? {};
+
+        if (!['add', 'remove'].includes(adjustmentType)
+            || !Number.isSafeInteger(quantity) || quantity <= 0
+            || typeof reason !== 'string' || reason.trim().length < 3 || reason.length > 2000) {
+            return response.status(400).json({
+                error: { code: 'INVALID_ADJUSTMENT', message: 'Provide a valid adjustment type, positive quantity, and reason.' },
+            });
+        }
+
+        try {
+            const { data, error } = await request.auth.supabase.rpc('adjust_inventory_stock', {
+                p_item_id: id,
+                p_adjustment_type: adjustmentType,
+                p_quantity: quantity,
+                p_expected_updated_at: expectedUpdatedAt ?? null,
+                p_reason: reason.trim(),
+            });
+
+            if (error) {
+                const message = error.message ?? '';
+
+                if (message.startsWith('STOCK_CONFLICT:')) {
+                    const currentStock = JSON.parse(message.slice('STOCK_CONFLICT:'.length));
+                    return response.status(409).json({
+                        error: {
+                            code: 'STOCK_CONFLICT',
+                            message: 'Stock changed while you were editing. Review the current balance before confirming.',
+                            currentStock,
+                        },
+                    });
+                }
+
+                if (message.startsWith('EXCESSIVE_REMOVAL:')) {
+                    return response.status(400).json({
+                        error: {
+                            code: 'EXCESSIVE_REMOVAL',
+                            message: 'Cannot remove more than available stock.',
+                        },
+                    });
+                }
+
+                if (message.includes('WHOLE_PIECES_ONLY')) {
+                    return response.status(400).json({
+                        error: {
+                            code: 'WHOLE_PIECES_ONLY',
+                            message: 'Whole pieces only.',
+                        },
+                    });
+                }
+
+                throw error;
+            }
+
+            return response.json({ ok: true, result: data });
+        } catch (err) {
+            console.error('[ERROR] admin_inventory.adjust_failed', err?.message ?? err);
+            return response.status(500).json({
+                error: { code: 'ADJUST_FAILED', message: 'Unable to adjust stock. Please try again.' },
+            });
+        }
+    });
+
     return router;
 }
 
