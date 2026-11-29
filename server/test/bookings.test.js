@@ -40,6 +40,19 @@ async function fixture(context, options = {}) {
 
                 if (options.failure) return new Response(JSON.stringify({ message: 'Private provider details' }), { status: 500 });
 
+                if (init.method === 'HEAD') {
+                    const isRequestItem = url.pathname.endsWith('/request_items');
+                    const status = url.searchParams.get(isRequestItem ? 'request.status' : 'status');
+                    const overdueOnly = url.searchParams.has('request.return_date');
+                    const count = isRequestItem
+                        ? overdueOnly ? (options.summaryCounts?.overdueItems ?? 0) : (options.summaryCounts?.borrowedItems ?? 0)
+                        : status === 'eq.pending' ? (options.summaryCounts?.pendingRequests ?? 0) : (options.summaryCounts?.readyRequests ?? 0);
+
+                    return new Response(null, {
+                        headers: { 'Content-Range': `*/${count}` },
+                    });
+                }
+
                 const rows = options.empty ? [] : url.pathname.endsWith('/requests')
                     ? [{ id: bookingId, request_no: 'REQ-2026-1' }]
                     : [{ id: lineId, request_id: bookingId, qty_requested: 15050, item: { available: 240025 } }];
@@ -306,6 +319,31 @@ test('student history and receipts explicitly filter by the authenticated owner'
     assert.equal(queries[1].url.searchParams.get('id'), `eq.${bookingId}`);
 });
 
+test('student summary counts own pending, ready, borrowed, and overdue records', async (context) => {
+    const { url, queries } = await fixture(context, {
+        role: 'student',
+        summaryCounts: { pendingRequests: 3, readyRequests: 1, borrowedItems: 2, overdueItems: 1 },
+    });
+    const summaryUrl = url.replace('/admin/bookings', '/bookings/summary');
+
+    const response = await fetch(summaryUrl);
+
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), {
+        pendingRequests: 3,
+        readyRequests: 1,
+        borrowedItems: 2,
+        overdueItems: 1,
+    });
+    assert.equal(queries.length, 4);
+    assert.ok(queries.every(({ init }) => init.method === 'HEAD'));
+    assert.ok(queries.every(({ url: queryUrl }) =>
+        queryUrl.searchParams.get('requester_id') === `eq.${studentId}`
+        || queryUrl.searchParams.get('request.requester_id') === `eq.${studentId}`));
+    assert.equal(queries[2].url.searchParams.get('request.status'), 'eq.claimed');
+    assert.equal(queries[3].url.searchParams.get('request.return_date')?.startsWith('lt.'), true);
+});
+
 test('missing or other-owner receipts return 404 and never query their lines', async (context) => {
     const { url, queries } = await fixture(context, { role: 'student', empty: true });
 
@@ -330,6 +368,7 @@ test('student read endpoints reject invalid query filters and staff roles', asyn
     const staff = await fixture(context);
 
     assert.equal((await fetch(staff.url.replace('/admin/bookings', '/bookings'))).status, 403);
+    assert.equal((await fetch(staff.url.replace('/admin/bookings', '/bookings/summary'))).status, 403);
 
     assert.equal(staff.queries.length, 0);
 });

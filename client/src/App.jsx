@@ -18,6 +18,10 @@ import PageNavigation from './components/PageNavigation.jsx'
 
 import StudentBookingRoute from './student/booking/StudentBookingRoute.jsx'
 
+import StudentHome from './student/home/StudentHome.jsx'
+
+import StudentRequests from './student/home/StudentRequests.jsx'
+
 import InventoryPage from './student/inventory/InventoryPage.jsx'
 
 import './App.css'
@@ -38,6 +42,12 @@ function StudentInventoryRoute() {
     )
 }
 
+function StudentHomeRoute() {
+    const { profile } = useAuth()
+
+    return <StudentHome key={profile.id} profile={profile} />
+}
+
 export function AppRoutes() {
     return (
         <>
@@ -49,8 +59,11 @@ export function AppRoutes() {
                     <Route path="/" element={<AccountHome />} />
                     <Route path="/inventory" element={<AccountHome />} />
                     <Route element={<RequireAuth roles={['student']} />}>
+                        <Route path="/student/home" element={<StudentHomeRoute />} />
                         <Route path="/inventory/students" element={<StudentInventoryRoute />} />
                         <Route path="/student/booking" element={<StudentBookingRoute />} />
+                        <Route path="/student/requests" element={<StudentRequests />} />
+                        <Route path="/student/requests/:requestId" element={<StudentRequests />} />
                     </Route>
                     <Route element={<RequireAuth roles={['lab_aid', 'admin']} />}>
                         <Route path="/inventory/admin" element={

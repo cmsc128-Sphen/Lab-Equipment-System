@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { homeForRole, isAccountRole } from './roles.js'
 
 test('known account roles resolve only to their own landing route', () => {
-    assert.equal(homeForRole('student'), '/inventory/students')
+    assert.equal(homeForRole('student'), '/student/home')
     assert.equal(homeForRole('lab_aid'), '/inventory/admin')
     assert.equal(homeForRole('admin'), '/inventory/admin')
 })

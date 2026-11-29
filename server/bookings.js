@@ -148,6 +148,60 @@ function createBookingsRouter(authenticate = createAuthenticationMiddleware()) {
         }
     });
 
+    router.get('/bookings/summary', async (request, response) => {
+        const userId = request.auth.user.id;
+        const today = new Intl.DateTimeFormat('en-CA', {
+            year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'Asia/Manila',
+        }).format(new Date());
+
+        console.log('[INFO] bookings.student_summary_started');
+
+        try {
+            const signal = AbortSignal.timeout(10000);
+            const countRequests = (status) => request.auth.supabase.from('requests')
+                .select('id', { count: 'exact', head: true })
+                .eq('requester_id', userId)
+                .eq('status', status)
+                .abortSignal(signal);
+            const countItems = (overdueOnly) => {
+                let query = request.auth.supabase.from('request_items')
+                    .select('id,request:requests!inner(requester_id,status,return_date)', { count: 'exact', head: true })
+                    .eq('request.requester_id', userId)
+                    .eq('request.status', 'claimed');
+
+                if (overdueOnly) query = query.lt('request.return_date', today);
+
+                return query.abortSignal(signal);
+            };
+
+            const [pending, ready, borrowed, overdue] = await Promise.all([
+                countRequests('pending'),
+                countRequests('ready'),
+                countItems(false),
+                countItems(true),
+            ]);
+            const results = [pending, ready, borrowed, overdue];
+            if (results.some((result) => result.error || !Number.isSafeInteger(result.count) || result.count < 0)) {
+                throw new Error('Summary unavailable');
+            }
+
+            console.log('[INFO] bookings.student_summary_completed');
+
+            return response.json({
+                pendingRequests: pending.count,
+                readyRequests: ready.count,
+                borrowedItems: borrowed.count,
+                overdueItems: overdue.count,
+            });
+        } catch {
+            console.error('[ERROR] bookings.student_summary_failed nextAction=retry');
+
+            return response.status(503).json({
+                error: { code: 'BOOKINGS_UNAVAILABLE', message: 'Unable to load your request summary. Please try again.' },
+            });
+        }
+    });
+
     router.get('/bookings/:id', async (request, response) => {
         if (!uuidPattern.test(request.params.id) || Object.keys(request.query).length) {
             return response.status(400).json({ error: { code: 'BOOKING_INVALID', message: 'Use a valid request ID without query parameters.' } });

@@ -6,7 +6,7 @@ export function isAccountRole(role) {
 
 export function homeForRole(role) {
     if (role === 'student') {
-        return '/inventory/students'
+        return '/student/home'
     }
 
     if (role === 'lab_aid' || role === 'admin') {

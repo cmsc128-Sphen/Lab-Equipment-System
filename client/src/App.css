@@ -156,6 +156,32 @@
     white-space: nowrap;
 }
 
+.page-navigation-account-name {
+    display: grid;
+    gap: 1px;
+}
+
+.page-navigation-account-name strong {
+    overflow: hidden;
+    font-weight: 600;
+    text-overflow: ellipsis;
+}
+
+.page-navigation-account-name small {
+    color: #d8e2dc;
+    font-size: 11px;
+    line-height: 1.2;
+}
+
+.page-navigation-role {
+    padding: 3px 12px;
+    color: #2f6b47;
+    background: #edf3ef;
+    border-radius: 4px;
+    font-size: 12px;
+    font-weight: 650;
+}
+
 .page-navigation-account summary img {
     flex-shrink: 0;
 }
@@ -260,8 +286,10 @@
 
     .page-navigation-links {
         order: 1;
+        flex-wrap: wrap;
         width: 100%;
         margin-left: 0;
-        padding-left: 68px;
+        gap: 8px 18px;
+        padding-left: 0;
     }
 }
