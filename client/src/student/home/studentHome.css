@@ -367,3 +367,253 @@
     flex: 1 1 100%;
   }
 }
+
+
+/* ── Student Requests filter bar ── */
+
+.student-requests-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 14px;
+    margin-bottom: 18px;
+}
+
+.student-filter-group:first-child {
+    flex: 2 1 320px;
+    max-width: none;
+}
+
+.student-filter-group {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    flex: 1 1 200px;
+    max-width: 280px;
+}
+
+.student-filter-group label {
+    color: #34423a;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.student-filter-input,
+.student-filter-select {
+    min-height: 38px;
+    padding: 7px 10px;
+    color: #2b3832;
+    background: #fff;
+    border: 1px solid #c8d1cb;
+    border-radius: 4px;
+    font: inherit;
+    font-size: 13px;
+}
+
+.student-filter-input::placeholder {
+    color: #9ba5a0;
+}
+
+.student-filter-input:focus,
+.student-filter-select:focus {
+    border-color: #2f754f;
+    outline: 2px solid rgba(47, 117, 79, 0.18);
+}
+
+.student-export-button:focus-visible,
+.student-pagination-buttons button:focus-visible,
+.student-view-request:focus-visible {
+    outline: 2px solid #28774e;
+    outline-offset: 2px;
+}
+
+.student-export-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 38px;
+    padding: 7px 18px;
+    color: #2f754f;
+    background: #fff;
+    border: 1px solid #2f754f;
+    border-radius: 4px;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    align-self: flex-end;
+}
+
+.student-export-button:disabled {
+    opacity: 0.65;
+    cursor: wait;
+}
+
+.student-export-button:hover {
+    background: #eff6f1;
+}
+
+/* ── Item link in table ── */
+
+.student-item-link {
+    display: block;
+    color: #2f754f;
+    font-size: 12px;
+    font-weight: 650;
+    text-decoration: none;
+}
+
+.student-item-link:hover {
+    text-decoration: underline;
+}
+
+/* ── Due / returned cells ── */
+
+.student-due-primary,
+.student-due-secondary {
+    display: block;
+}
+
+.student-due-primary {
+    font-size: 12px;
+}
+
+.student-due-secondary {
+    margin-top: 2px;
+    color: #68756e;
+    font-size: 11px;
+}
+
+/* ── Status dot ── */
+
+.student-status-dot {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: currentColor;
+    flex-shrink: 0;
+}
+
+.student-request-table td .student-status-dot {
+    display: inline-block;
+}
+
+/* ── Overdue status badge ── */
+
+.student-request-status.overdue {
+    color: #a94c08;
+    background: #fff0e0;
+}
+
+/* ── Condition badges ── */
+
+.student-condition-badge {
+    display: inline-flex;
+    min-width: 100px;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 8px;
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: 650;
+}
+
+.student-condition-badge.good {
+    color: #28734e;
+    background: #e8f2eb;
+}
+
+.student-condition-badge.damaged {
+    color: #a94c08;
+    background: #fff0e0;
+}
+
+.student-condition-badge.missing {
+    color: #953f3f;
+    background: #faeaea;
+}
+
+.student-condition-badge.none {
+    color: #68756e;
+    background: #f0f4f1;
+}
+
+/* ── Pagination buttons ── */
+
+.student-pagination-buttons {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.student-pagination-buttons button {
+    min-width: 36px;
+    min-height: 36px;
+    padding: 6px 14px;
+    color: #2b3832;
+    background: #fff;
+    border: 1px solid #cbd7cf;
+    border-radius: 4px;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+}
+
+.student-pagination-ellipsis {
+    display: inline-flex;
+    min-width: 24px;
+    min-height: 36px;
+    align-items: center;
+    justify-content: center;
+    color: #66746d;
+}
+
+.student-pagination-buttons button:hover:not(:disabled) {
+    background: #eff6f1;
+}
+
+.student-pagination-buttons button:disabled {
+    color: #9aa49e;
+    cursor: default;
+}
+
+.student-pagination-buttons button.student-page-active {
+    color: #fff;
+    background: #2f754f;
+    border-color: #2f754f;
+}
+
+/* ── Footer note ── */
+
+.student-requests-footer {
+    margin: 10px 0 0;
+    color: #697770;
+    font-size: 12px;
+}
+
+@media (max-width: 700px) {
+    .student-requests-filters {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .student-filter-group {
+        max-width: none;
+    }
+
+    .student-filter-group:first-child {
+        flex-basis: auto;
+    }
+
+    .student-request-pagination {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .student-pagination-buttons {
+        flex-wrap: wrap;
+    }
+}

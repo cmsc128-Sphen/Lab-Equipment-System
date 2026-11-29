@@ -37,6 +37,83 @@ test('student request client loads own paged records with the current access tok
   assert.equal(result.total, 21)
 })
 
+test('student history client maps item-level records and sends server-side filters', async () => {
+  let called
+  const client = clientWith(async (url, options) => {
+    called = { url: new URL(url, 'http://localhost'), options }
+    return Response.json({
+      records: [{
+        item: {
+          id: 'line-1',
+          item_name: 'Beaker, 250 mL',
+          unit: 'pcs',
+          quantity_scale: 100,
+          qty_requested: 200,
+          qty_approved: 100,
+          aid_remark: null,
+          created_at: '2026-11-20T08:00:00Z',
+        },
+        request: requestRow,
+      }],
+      total: 9,
+      page: 2,
+      limit: 4,
+    })
+  })
+
+  const result = await client.loadHistory({
+    page: 2,
+    limit: 4,
+    status: 'pending',
+    dateRange: 'all',
+    search: 'Beaker',
+  })
+
+  assert.equal(called.url.pathname, '/api/bookings/history')
+  assert.equal(called.url.searchParams.get('page'), '2')
+  assert.equal(called.url.searchParams.get('limit'), '4')
+  assert.equal(called.url.searchParams.get('status'), 'pending')
+  assert.equal(called.url.searchParams.get('dateRange'), 'all')
+  assert.equal(called.url.searchParams.get('search'), 'Beaker')
+  assert.equal(called.options.cache, 'no-store')
+  assert.deepEqual(result.records[0], {
+    id: 'line-1',
+    name: 'Beaker, 250 mL',
+    unit: 'pcs',
+    requested: 2,
+    approved: 1,
+    remark: '',
+    request: {
+      id: requestRow.id,
+      reference: requestRow.request_no,
+      subject: requestRow.subject,
+      purpose: requestRow.purpose,
+      borrowDate: requestRow.borrow_date,
+      returnDate: requestRow.return_date,
+      createdAt: requestRow.created_at,
+      statusKey: requestRow.status,
+      status: 'Pending',
+      staffNotes: '',
+      denialReason: '',
+    },
+  })
+  assert.equal(result.total, 9)
+})
+
+test('student history client rejects invalid filters before making a request', async () => {
+  let calls = 0
+  const client = clientWith(async () => {
+    calls += 1
+    return Response.json({})
+  })
+
+  await assert.rejects(client.loadHistory({ page: 0 }), /filters are invalid/)
+  await assert.rejects(client.loadHistory({ limit: 101 }), /filters are invalid/)
+  await assert.rejects(client.loadHistory({ status: 'made-up' }), /filters are invalid/)
+  await assert.rejects(client.loadHistory({ dateRange: 'next-year' }), /filters are invalid/)
+  assert.equal(calls, 0)
+})
+
 test('student request client maps owned detail quantities and surfaces safe API errors', async () => {
   const detail = {
     ...requestRow,

@@ -53,14 +53,20 @@ async function fixture(context, options = {}) {
                     });
                 }
 
-                const rows = options.empty ? [] : url.pathname.endsWith('/requests')
+                const isHistoryQuery = url.pathname.endsWith('/request_items')
+                    && url.searchParams.get('select')?.includes('request:requests!inner');
+                const rows = options.empty ? [] : isHistoryQuery
+                    ? (options.historyRecords ?? [])
+                    : url.pathname.endsWith('/requests')
                     ? [{ id: bookingId, request_no: 'REQ-2026-1' }]
                     : [{ id: lineId, request_id: bookingId, qty_requested: 15050, item: { available: 240025 } }];
 
                 const body = new Headers(init.headers).get('Accept') === 'application/vnd.pgrst.object+json'
                     ? (rows[0] ?? null) : rows;
 
-                const count = url.pathname.endsWith('/request_items') ? (options.lineCount ?? rows.length) : rows.length;
+                const count = isHistoryQuery
+                    ? (options.historyTotal ?? rows.length)
+                    : url.pathname.endsWith('/request_items') ? (options.lineCount ?? rows.length) : rows.length;
 
                 return new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json', 'Content-Range': `0-${rows.length - 1}/${count}` } });
             },
@@ -342,6 +348,67 @@ test('student summary counts own pending, ready, borrowed, and overdue records',
         || queryUrl.searchParams.get('request.requester_id') === `eq.${studentId}`));
     assert.equal(queries[2].url.searchParams.get('request.status'), 'eq.claimed');
     assert.equal(queries[3].url.searchParams.get('request.return_date')?.startsWith('lt.'), true);
+});
+
+test('student item history is owner-scoped and applies validated history filters before paging', async (context) => {
+    const historyRecord = {
+        id: lineId,
+        item_name: 'Beaker, 250 mL',
+        unit: 'pcs',
+        quantity_scale: 100,
+        qty_requested: 200,
+        qty_approved: 200,
+        aid_remark: null,
+        created_at: '2026-11-20T08:00:00Z',
+        request: {
+            id: bookingId,
+            request_no: 'REQ-2026-0148',
+            subject: 'Chemistry 16',
+            purpose: 'Laboratory activity',
+            borrow_date: '2026-11-23',
+            return_date: '2026-11-25',
+            status: 'pending',
+            staff_notes: '',
+            denial_reason: null,
+            created_at: '2026-11-20T08:00:00Z',
+            requester_id: studentId,
+        },
+    };
+    const { url, queries } = await fixture(context, { role: 'student', historyRecords: [historyRecord], historyTotal: 7 });
+
+    const response = await fetch(`${url.replace('/admin/bookings', '/bookings')}/history?page=2&limit=4&status=pending&dateRange=all&search=Beaker`);
+    const body = await response.json();
+
+    assert.equal(response.status, 200);
+    assert.equal(body.total, 7);
+    assert.equal(body.page, 2);
+    assert.equal(body.records[0].item.item_name, 'Beaker, 250 mL');
+    assert.equal(body.records[0].request.request_no, 'REQ-2026-0148');
+    assert.equal(Object.hasOwn(body.records[0].request, 'requester_id'), false);
+    assert.equal(queries[0].url.searchParams.get('request.requester_id'), `eq.${studentId}`);
+    assert.equal(queries[0].url.searchParams.get('request.status'), 'eq.pending');
+    assert.equal(queries[0].url.searchParams.get('item_name'), 'ilike.%Beaker%');
+    assert.equal(queries[0].url.searchParams.get('offset'), '4');
+    assert.equal(queries[0].url.searchParams.get('limit'), '4');
+
+    const referenceSearch = await fetch(`${url.replace('/admin/bookings', '/bookings')}/history?dateRange=all&search=REQ-2026-0148`);
+    assert.equal(referenceSearch.status, 200);
+    assert.equal(queries[1].url.searchParams.get('request.request_no'), 'ilike.%REQ-2026-0148%');
+});
+
+test('student item history rejects invalid filters and denies staff access', async (context) => {
+    const student = await fixture(context, { role: 'student' });
+    const historyUrl = `${student.url.replace('/admin/bookings', '/bookings')}/history`;
+
+    for (const query of ['page=0', 'limit=101', 'status=unknown', 'dateRange=next-year', 'unexpected=true']) {
+        assert.equal((await fetch(`${historyUrl}?${query}`)).status, 400, query);
+    }
+
+    assert.equal(student.queries.length, 0);
+
+    const staff = await fixture(context);
+    assert.equal((await fetch(`${staff.url.replace('/admin/bookings', '/bookings')}/history`)).status, 403);
+    assert.equal(staff.queries.length, 0);
 });
 
 test('missing or other-owner receipts return 404 and never query their lines', async (context) => {

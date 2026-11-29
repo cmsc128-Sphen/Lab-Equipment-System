@@ -1,173 +1,416 @@
 import { useEffect, useState } from 'react'
 
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useParams } from 'react-router'
 
 import { getIdToken } from '../../auth/getIdToken.js'
-import { createStudentRequestClient, formatStudentDate } from '../../services/studentRequests.js'
+import { createStudentRequestClient, formatStudentDate, studentRequestStatuses } from '../../services/studentRequests.js'
 import './studentHome.css'
 
 const requestClient = createStudentRequestClient({ getAccessToken: getIdToken })
-const PAGE_LIMIT = 20
+const PAGE_LIMIT = 4
+const EXPORT_LIMIT = 100
 
-function RequestStatus({ request }) {
-  return <span className={`student-request-status ${request.statusKey}`}>{request.status}</span>
+const statusOptions = [
+    { value: 'all', label: 'All statuses' },
+    ...Object.entries(studentRequestStatuses).map(([key, label]) => ({ value: key, label })),
+]
+
+function manilaToday() {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+        year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'Asia/Manila',
+    }).formatToParts(new Date())
+    const part = (type) => parts.find((value) => value.type === type).value
+
+    return `${part('year')}-${part('month')}-${part('day')}`
+}
+
+function StatusBadge({ statusKey, label }) {
+    return (
+        <span className={`student-request-status ${statusKey}`}>
+            <span className="student-status-dot" aria-hidden="true" />
+            {label}
+        </span>
+    )
+}
+
+function ConditionBadge({ condition }) {
+    return (
+        <span className="student-condition-badge none">
+            <span className="student-status-dot" aria-hidden="true" />
+            {condition || 'No notes'}
+        </span>
+    )
+}
+
+function deriveDueReturned(request, today = manilaToday()) {
+    const overdueDays = Math.floor((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${request.returnDate}T00:00:00Z`)) / 86400000)
+
+    if (request.statusKey === 'closed') {
+        return { primary: 'Returned', secondary: 'Actual return date is not recorded' }
+    }
+
+    if (request.statusKey === 'claimed') {
+        if (overdueDays > 0) {
+            return { primary: `${overdueDays} day${overdueDays > 1 ? 's' : ''} overdue`, secondary: `Due ${formatStudentDate(request.returnDate)}` }
+        }
+
+        return { primary: `Due ${formatStudentDate(request.returnDate)}`, secondary: '' }
+    }
+
+    if (request.statusKey === 'return_pending') {
+        return { primary: 'Return submitted', secondary: `Due ${formatStudentDate(request.returnDate)}` }
+    }
+
+    if (request.statusKey === 'pending' || request.statusKey === 'approved' || request.statusKey === 'ready') {
+        return { primary: 'Awaiting pickup', secondary: `Pickup ${formatStudentDate(request.borrowDate)}` }
+    }
+
+    if (request.statusKey === 'denied' || request.statusKey === 'cancelled') {
+        return { primary: request.status, secondary: formatStudentDate(request.createdAt.slice(0, 10)) }
+    }
+
+    return { primary: `Due ${formatStudentDate(request.returnDate)}`, secondary: '' }
+}
+
+function deriveDisplayStatus(request, today = manilaToday()) {
+    if (request.statusKey === 'claimed' && request.returnDate < today) {
+        return { key: 'overdue', label: 'Overdue' }
+    }
+
+    if (request.statusKey === 'closed') {
+        return { key: 'closed', label: 'Returned' }
+    }
+
+    return { key: request.statusKey, label: request.status }
+}
+
+function formatQuantity(record) {
+    const quantity = record.approved > 0 ? record.approved : record.requested
+    const formatted = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(quantity)
+    const unit = record.unit === 'pcs' ? (quantity === 1 ? 'pc' : 'pcs') : record.unit
+
+    return `${formatted} ${unit}`
+}
+
+function csvCell(value) {
+    return `"${String(value ?? '').replaceAll('"', '""')}"`
 }
 
 function RequestList() {
-  const [result, setResult] = useState(null)
-  const [page, setPage] = useState(1)
-  const navigate = useNavigate()
-  const pageResult = result?.page === page ? result : null
-  const requests = pageResult?.requests ?? []
-  const total = pageResult?.total ?? 0
-  const error = pageResult?.error ?? ''
-  const loading = pageResult === null
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_LIMIT))
+    const [result, setResult] = useState(null)
+    const [page, setPage] = useState(1)
+    const [statusFilter, setStatusFilter] = useState('all')
+    const [dateRange, setDateRange] = useState('semester')
+    const [search, setSearch] = useState('')
+    const [debouncedSearch, setDebouncedSearch] = useState('')
+    const [exporting, setExporting] = useState(false)
+    const [exportError, setExportError] = useState('')
+    const queryKey = JSON.stringify([page, statusFilter, dateRange, debouncedSearch])
+    const currentResult = result?.key === queryKey ? result : null
+    const records = currentResult?.records ?? []
+    const total = currentResult?.total ?? 0
+    const error = currentResult?.error ?? ''
+    const loading = currentResult === null
+    const totalPages = Math.max(1, Math.ceil(total / PAGE_LIMIT))
+    const pageItems = totalPages <= 4
+        ? Array.from({ length: totalPages }, (_value, index) => index + 1)
+        : page <= 2
+            ? [1, 2, 'ellipsis', totalPages]
+            : page >= totalPages - 1
+                ? [1, 'ellipsis', totalPages - 1, totalPages]
+                : [1, 'leading-ellipsis', page - 1, page, page + 1, 'trailing-ellipsis', totalPages]
 
-  useEffect(() => {
-    const controller = new AbortController()
+    useEffect(() => {
+        const timer = setTimeout(() => setDebouncedSearch(search.trim()), 250)
+        return () => clearTimeout(timer)
+    }, [search])
 
-    requestClient.loadPage(page, { signal: controller.signal })
-      .then((result) => {
-        if (controller.signal.aborted) return
-        setResult({ ...result, error: '' })
-      })
-      .catch((loadError) => {
-        if (!controller.signal.aborted) {
-          setResult({ page, requests: [], total: 0, error: loadError.message })
+    useEffect(() => {
+        const controller = new AbortController()
+
+        requestClient.loadHistory({
+            page,
+            limit: PAGE_LIMIT,
+            status: statusFilter,
+            dateRange,
+            search: debouncedSearch,
+            signal: controller.signal,
+        })
+            .then((loadResult) => {
+                if (controller.signal.aborted) return
+                setResult({ ...loadResult, key: queryKey, error: '' })
+            })
+            .catch((loadError) => {
+                if (!controller.signal.aborted) {
+                    setResult({ key: queryKey, records: [], total: 0, error: loadError.message })
+                }
+            })
+
+        return () => controller.abort()
+    }, [page, statusFilter, dateRange, debouncedSearch, queryKey])
+
+    async function exportRecords() {
+        setExporting(true)
+        setExportError('')
+
+        try {
+            const firstPage = await requestClient.loadHistory({
+                page: 1, limit: EXPORT_LIMIT, status: statusFilter, dateRange, search: debouncedSearch,
+            })
+            const allRecords = [...firstPage.records]
+            const pages = Math.ceil(firstPage.total / EXPORT_LIMIT)
+
+            for (let currentPage = 2; currentPage <= pages; currentPage += 1) {
+                const nextPage = await requestClient.loadHistory({
+                    page: currentPage, limit: EXPORT_LIMIT, status: statusFilter, dateRange, search: debouncedSearch,
+                })
+                allRecords.push(...nextPage.records)
+            }
+
+            const rows = [
+                ['Item', 'Reference', 'Subject', 'Quantity', 'Pickup date', 'Due date', 'Status', 'Condition'].map(csvCell).join(','),
+                ...allRecords.map((record) => [
+                    record.name,
+                    record.request.reference,
+                    record.request.subject,
+                    formatQuantity(record),
+                    record.request.borrowDate,
+                    record.request.returnDate,
+                    deriveDisplayStatus(record.request).label,
+                    'Not recorded',
+                ].map(csvCell).join(',')),
+            ]
+            const blob = new Blob([`\uFEFF${rows.join('\r\n')}`], { type: 'text/csv;charset=utf-8' })
+            const url = URL.createObjectURL(blob)
+            const link = document.createElement('a')
+            link.href = url
+            link.download = 'my-requests.csv'
+            document.body.append(link)
+            link.click()
+            link.remove()
+            setTimeout(() => URL.revokeObjectURL(url), 0)
+        } catch (exportLoadError) {
+            setExportError(exportLoadError.message)
+        } finally {
+            setExporting(false)
         }
-      })
+    }
 
-    return () => controller.abort()
-  }, [page])
-
-  return (
-    <>
-      <div className="student-dashboard-heading">
-        <h1>My requests</h1>
-        <p>Review the requests you have submitted and their latest saved status.</p>
-      </div>
-      <section className="student-dashboard-panel student-requests-list" aria-labelledby="my-requests-title">
-        <div className="student-section-heading">
-          <h2 id="my-requests-title">Request activity</h2>
-          <span>{total} total</span>
-        </div>
-        {error && <p className="student-dashboard-error" role="alert">{error}</p>}
-        <div className="student-request-table-wrap">
-          <table className="student-request-table">
-            <thead>
-              <tr>
-                <th scope="col">Request</th>
-                <th scope="col">Pickup date</th>
-                <th scope="col">Return date</th>
-                <th scope="col">Status</th>
-                <th scope="col">Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {requests.map((request) => (
-                <tr key={request.id}>
-                  <td><strong>{request.reference}</strong><span>{request.subject}</span></td>
-                  <td>{formatStudentDate(request.borrowDate)}</td>
-                  <td>{formatStudentDate(request.returnDate)}</td>
-                  <td><RequestStatus request={request} /></td>
-                  <td>
-                    <button className="student-view-request" type="button" onClick={() => navigate(`/student/requests/${encodeURIComponent(request.id)}`)}>
-                      View details
-                    </button>
-                  </td>
-                </tr>
-              ))}
-              {loading && requests.length === 0 && <tr><td colSpan="5"><span role="status">Loading your requests…</span></td></tr>}
-              {!loading && !error && requests.length === 0 && <tr><td className="student-empty-cell" colSpan="5">You have not submitted any requests yet.</td></tr>}
-              {error && requests.length === 0 && !loading && <tr><td className="student-empty-cell" colSpan="5">Your requests could not be loaded.</td></tr>}
-            </tbody>
-          </table>
-        </div>
-        <div className="student-request-pagination">
-          <span>Showing {total ? (page - 1) * PAGE_LIMIT + 1 : 0}–{Math.min(page * PAGE_LIMIT, total)} of {total}</span>
-          <div>
-            <button type="button" aria-label="Previous requests page" disabled={loading || page <= 1} onClick={() => setPage((current) => Math.max(1, current - 1))}>‹</button>
-            <span>{page} / {totalPages}</span>
-            <button type="button" aria-label="Next requests page" disabled={loading || page >= totalPages} onClick={() => setPage((current) => Math.min(totalPages, current + 1))}>›</button>
-          </div>
-        </div>
-      </section>
-      <Link className="student-back-home" to="/student/home">Back to Home</Link>
-    </>
-  )
+    return (
+        <>
+            <div className="student-dashboard-heading">
+                <h1>My requests</h1>
+                <p>Your booking requests, borrowing activity and return status.</p>
+            </div>
+            <div className="student-requests-filters">
+                <div className="student-filter-group">
+                    <label htmlFor="student-search">Find a record</label>
+                    <input
+                        id="student-search"
+                        className="student-filter-input"
+                        type="text"
+                        placeholder="Search item name or reference"
+                        value={search}
+                        onChange={(event) => {
+                            setSearch(event.target.value)
+                            setPage(1)
+                        }}
+                    />
+                </div>
+                <div className="student-filter-group">
+                    <label htmlFor="student-status-filter">Status</label>
+                    <select
+                        id="student-status-filter"
+                        className="student-filter-select"
+                        value={statusFilter}
+                        onChange={(event) => {
+                            setStatusFilter(event.target.value)
+                            setPage(1)
+                        }}
+                    >
+                        {statusOptions.map((opt) => (
+                            <option key={opt.value} value={opt.value}>{opt.label}</option>
+                        ))}
+                    </select>
+                </div>
+                <div className="student-filter-group">
+                    <label htmlFor="student-date-range">Date range</label>
+                    <select
+                        id="student-date-range"
+                        className="student-filter-select"
+                        value={dateRange}
+                        onChange={(event) => {
+                            setDateRange(event.target.value)
+                            setPage(1)
+                        }}
+                    >
+                        <option value="semester">This semester</option>
+                        <option value="all">All time</option>
+                    </select>
+                </div>
+                <button
+                    className="student-export-button"
+                    type="button"
+                    disabled={exporting || search.trim() !== debouncedSearch}
+                    onClick={exportRecords}
+                >
+                    {exporting ? 'Exporting…' : 'Export my records'}
+                </button>
+            </div>
+            {exportError && <p className="student-dashboard-error" role="alert">{exportError}</p>}
+            <section className="student-dashboard-panel student-requests-list" aria-labelledby="my-requests-title">
+                <div className="student-section-heading">
+                    <h2 id="my-requests-title">Request and borrowing history</h2>
+                </div>
+                {error && <p className="student-dashboard-error" role="alert">{error}</p>}
+                <div className="student-request-table-wrap">
+                    <table className="student-request-table">
+                        <thead>
+                            <tr>
+                                <th scope="col">Item / request</th>
+                                <th scope="col">Quantity</th>
+                                <th scope="col">Borrowed / pickup</th>
+                                <th scope="col">Due / returned</th>
+                                <th scope="col">Status</th>
+                                <th scope="col">Condition</th>
+                                <th scope="col">Action</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {records.map((record) => {
+                                const request = record.request
+                                const dueInfo = deriveDueReturned(request)
+                                const displayStatus = deriveDisplayStatus(request)
+                                const isCollected = ['claimed', 'return_pending', 'closed'].includes(request.statusKey)
+                                return (
+                                    <tr key={record.id}>
+                                        <td>
+                                            <Link className="student-item-link" to={`/student/requests/${encodeURIComponent(request.id)}`}>
+                                                {record.name}
+                                            </Link>
+                                            <span>{request.reference} · {request.subject}</span>
+                                        </td>
+                                        <td>{formatQuantity(record)}</td>
+                                        <td>{isCollected ? formatStudentDate(request.borrowDate) : 'Not collected'}</td>
+                                        <td>
+                                            <span className="student-due-primary">{dueInfo.primary}</span>
+                                            {dueInfo.secondary && <span className="student-due-secondary">{dueInfo.secondary}</span>}
+                                        </td>
+                                        <td><StatusBadge statusKey={displayStatus.key} label={displayStatus.label} /></td>
+                                        <td><ConditionBadge /></td>
+                                        <td>
+                                            <Link className="student-view-request" to={`/student/requests/${encodeURIComponent(request.id)}`}>
+                                                View details
+                                            </Link>
+                                        </td>
+                                    </tr>
+                                )
+                            })}
+                            {loading && records.length === 0 && <tr><td colSpan="7"><span role="status">Loading your borrowing history…</span></td></tr>}
+                            {!loading && !error && records.length === 0 && <tr><td className="student-empty-cell" colSpan="7">No matching records found.</td></tr>}
+                            {error && records.length === 0 && !loading && <tr><td className="student-empty-cell" colSpan="7">Your borrowing history could not be loaded.</td></tr>}
+                        </tbody>
+                    </table>
+                </div>
+                <div className="student-request-pagination">
+                    <span>Showing {total ? (page - 1) * PAGE_LIMIT + 1 : 0}–{Math.min(page * PAGE_LIMIT, total)} of {total} records</span>
+                    <div className="student-pagination-buttons">
+                        <button type="button" aria-label="Previous page" disabled={loading || page <= 1} onClick={() => setPage((c) => Math.max(1, c - 1))}>‹</button>
+                        {pageItems.map((item, index) => (
+                            typeof item === 'number'
+                                ? (
+                                    <button
+                                        key={item}
+                                        type="button"
+                                        className={item === page ? 'student-page-active' : ''}
+                                        aria-current={item === page ? 'page' : undefined}
+                                        disabled={loading}
+                                        onClick={() => setPage(item)}
+                                    >
+                                        {item}
+                                    </button>
+                                )
+                                : <span className="student-pagination-ellipsis" key={`${item}-${index}`} aria-hidden="true">…</span>
+                        ))}
+                        <button type="button" aria-label="Next page" disabled={loading || page >= totalPages} onClick={() => setPage((c) => Math.min(totalPages, c + 1))}>›</button>
+                    </div>
+                </div>
+            </section>
+            <p className="student-requests-footer">Dates shown are the saved pickup and due dates. Actual checkout/return timestamps and item condition are not recorded yet.</p>
+        </>
+    )
 }
 
 function RequestDetail({ requestId }) {
-  const [result, setResult] = useState(null)
-  const currentResult = result?.id === requestId ? result : null
-  const request = currentResult?.request ?? null
-  const error = currentResult?.error ?? ''
-  const loading = currentResult === null
+    const [result, setResult] = useState(null)
+    const currentResult = result?.id === requestId ? result : null
+    const request = currentResult?.request ?? null
+    const error = currentResult?.error ?? ''
+    const loading = currentResult === null
 
-  useEffect(() => {
-    const controller = new AbortController()
+    useEffect(() => {
+        const controller = new AbortController()
 
-    requestClient.loadDetail(requestId, { signal: controller.signal })
-      .then((detail) => {
-        if (!controller.signal.aborted) setResult({ id: requestId, request: detail, error: '' })
-      })
-      .catch((loadError) => {
-        if (!controller.signal.aborted) setResult({ id: requestId, request: null, error: loadError.message })
-      })
+        requestClient.loadDetail(requestId, { signal: controller.signal })
+            .then((detail) => {
+                if (!controller.signal.aborted) setResult({ id: requestId, request: detail, error: '' })
+            })
+            .catch((loadError) => {
+                if (!controller.signal.aborted) setResult({ id: requestId, request: null, error: loadError.message })
+            })
 
-    return () => controller.abort()
-  }, [requestId])
+        return () => controller.abort()
+    }, [requestId])
 
-  if (loading) return <main className="student-dashboard"><p role="status">Loading request details…</p></main>
+    if (loading) return <main className="student-dashboard"><p role="status">Loading request details…</p></main>
 
-  return (
-    <main className="student-dashboard">
-      <Link className="student-back-home" to="/student/requests">‹ Back to My requests</Link>
-      {error && <p className="student-dashboard-error" role="alert">{error}</p>}
-      {request && (
-        <>
-          <div className="student-dashboard-heading">
-            <h1>Request {request.reference}</h1>
-            <p>{request.subject}</p>
-          </div>
-          <section className="student-dashboard-panel student-request-detail">
-            <div className="student-request-detail-heading">
-              <h2>Request details</h2>
-              <RequestStatus request={request} />
-            </div>
-            <dl className="student-request-fields">
-              <div><dt>Pickup date</dt><dd>{formatStudentDate(request.borrowDate)}</dd></div>
-              <div><dt>Expected return</dt><dd>{formatStudentDate(request.returnDate)}</dd></div>
-              <div><dt>Submitted</dt><dd>{formatStudentDate(request.createdAt.slice(0, 10))}</dd></div>
-              <div><dt>Purpose</dt><dd>{request.purpose}</dd></div>
-              {request.staffNotes && <div><dt>Staff notes</dt><dd>{request.staffNotes}</dd></div>}
-              {request.denialReason && <div><dt>Decision note</dt><dd>{request.denialReason}</dd></div>}
-            </dl>
-            <h3>Requested items</h3>
-            <div className="student-request-table-wrap">
-              <table className="student-request-table">
-                <thead><tr><th scope="col">Item</th><th scope="col">Requested</th><th scope="col">Approved</th><th scope="col">Unit</th></tr></thead>
-                <tbody>
-                  {request.items.map((item) => (
-                    <tr key={item.id}>
-                      <td><strong>{item.name}</strong>{item.remark && <span>{item.remark}</span>}</td>
-                      <td>{item.requested}</td>
-                      <td>{item.approved}</td>
-                      <td>{item.unit}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
-        </>
-      )}
-    </main>
-  )
+    return (
+        <main className="student-dashboard">
+            <Link className="student-back-home" to="/student/requests">‹ Back to My requests</Link>
+            {error && <p className="student-dashboard-error" role="alert">{error}</p>}
+            {request && (
+                <>
+                    <div className="student-dashboard-heading">
+                        <h1>Request {request.reference}</h1>
+                        <p>{request.subject}</p>
+                    </div>
+                    <section className="student-dashboard-panel student-request-detail">
+                        <div className="student-request-detail-heading">
+                            <h2>Request details</h2>
+                            <StatusBadge statusKey={request.statusKey} label={request.status} />
+                        </div>
+                        <dl className="student-request-fields">
+                            <div><dt>Pickup date</dt><dd>{formatStudentDate(request.borrowDate)}</dd></div>
+                            <div><dt>Expected return</dt><dd>{formatStudentDate(request.returnDate)}</dd></div>
+                            <div><dt>Submitted</dt><dd>{formatStudentDate(request.createdAt.slice(0, 10))}</dd></div>
+                            <div><dt>Purpose</dt><dd>{request.purpose}</dd></div>
+                            {request.staffNotes && <div><dt>Staff notes</dt><dd>{request.staffNotes}</dd></div>}
+                            {request.denialReason && <div><dt>Decision note</dt><dd>{request.denialReason}</dd></div>}
+                        </dl>
+                        <h3>Requested items</h3>
+                        <div className="student-request-table-wrap">
+                            <table className="student-request-table">
+                                <thead><tr><th scope="col">Item</th><th scope="col">Requested</th><th scope="col">Approved</th><th scope="col">Unit</th></tr></thead>
+                                <tbody>
+                                    {request.items.map((item) => (
+                                        <tr key={item.id}>
+                                            <td><strong>{item.name}</strong>{item.remark && <span>{item.remark}</span>}</td>
+                                            <td>{item.requested}</td>
+                                            <td>{item.approved}</td>
+                                            <td>{item.unit}</td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+                    </section>
+                </>
+            )}
+        </main>
+    )
 }
 
 export default function StudentRequests() {
-  const { requestId } = useParams()
-  return requestId ? <RequestDetail requestId={requestId} /> : <main className="student-dashboard"><RequestList /></main>
+    const { requestId } = useParams()
+    return requestId ? <RequestDetail requestId={requestId} /> : <main className="student-dashboard"><RequestList /></main>
 }

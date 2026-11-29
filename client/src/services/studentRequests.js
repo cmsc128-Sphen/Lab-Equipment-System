@@ -64,6 +64,17 @@ function toItems(lines) {
   })
 }
 
+function toHistoryRecord(record) {
+  if (!record || !record.item || !validRequest(record.request)) {
+    throw new Error('The request service returned invalid history details.')
+  }
+
+  const [item] = toItems([record.item])
+  const request = toRequest(record.request)
+
+  return { ...item, request }
+}
+
 export function createStudentRequestClient({ getAccessToken, fetchImpl = fetch }) {
   async function request(path, { signal } = {}) {
     const token = await getAccessToken()
@@ -93,6 +104,38 @@ export function createStudentRequestClient({ getAccessToken, fetchImpl = fetch }
   }
 
   return {
+    async loadHistory({ page = 1, limit = 4, status = 'all', dateRange = 'semester', search = '', signal } = {}) {
+      if (!Number.isSafeInteger(page) || page < 1
+        || !Number.isSafeInteger(limit) || limit < 1 || limit > 100
+        || (status !== 'all' && !Object.hasOwn(studentRequestStatuses, status))
+        || !['semester', 'all'].includes(dateRange)
+        || typeof search !== 'string' || search.length > 100) {
+        throw new TypeError('Request history filters are invalid.')
+      }
+
+      const params = new URLSearchParams({
+        page: String(page),
+        limit: String(limit),
+        status,
+        dateRange,
+      })
+      if (search.trim()) params.set('search', search.trim())
+
+      const body = await request(`/history?${params}`, { signal })
+      if (!Array.isArray(body?.records)
+        || !Number.isSafeInteger(body.total) || body.total < 0
+        || body.page !== page || body.limit !== limit) {
+        throw new Error('The request service returned an invalid history list.')
+      }
+
+      return {
+        records: body.records.map(toHistoryRecord),
+        total: body.total,
+        page: body.page,
+        limit: body.limit,
+      }
+    },
+
     async loadPage(page = 1, options = {}) {
       if (!Number.isSafeInteger(page) || page < 1) {
         throw new TypeError('Request page must be a positive whole number.')

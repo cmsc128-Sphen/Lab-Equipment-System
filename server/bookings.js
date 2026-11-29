@@ -44,6 +44,21 @@ function validCalendarDate(value) {
     return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
+function currentSemesterStart() {
+    const parts = new Intl.DateTimeFormat('en-US', {
+        year: 'numeric', month: 'numeric', timeZone: 'Asia/Manila',
+    }).formatToParts(new Date());
+    const year = parts.find((part) => part.type === 'year').value;
+    const month = Number(parts.find((part) => part.type === 'month').value);
+    const startMonth = month >= 8 ? 8 : month >= 6 ? 6 : 1;
+
+    return `${year}-${String(startMonth).padStart(2, '0')}-01T00:00:00+08:00`;
+}
+
+function escapeLikeValue(value) {
+    return value.replace(/[\\%_*]/g, '\\$&');
+}
+
 // Shape checks only; the database function owns the authoritative rules.
 function validSubmission(body) {
     const { submissionKey, subject, purpose, borrowDate, returnDate, items } = body || {};
@@ -199,6 +214,86 @@ function createBookingsRouter(authenticate = createAuthenticationMiddleware()) {
             return response.status(503).json({
                 error: { code: 'BOOKINGS_UNAVAILABLE', message: 'Unable to load your request summary. Please try again.' },
             });
+        }
+    });
+
+    router.get('/bookings/history', async (request, response) => {
+        const {
+            page: pageText = '1',
+            limit: limitText = '4',
+            status = 'all',
+            dateRange = 'semester',
+            search = '',
+        } = request.query;
+        const allowedQueryKeys = new Set(['page', 'limit', 'status', 'dateRange', 'search']);
+        const page = Number(pageText);
+        const limit = Number(limitText);
+        const validDateRange = dateRange === 'semester' || dateRange === 'all';
+
+        if (Object.keys(request.query).some((key) => !allowedQueryKeys.has(key))
+            || typeof pageText !== 'string' || !/^\d+$/.test(pageText) || !Number.isSafeInteger(page) || page < 1 || page > 10000
+            || typeof limitText !== 'string' || !/^\d+$/.test(limitText) || !Number.isSafeInteger(limit) || limit < 1 || limit > 100
+            || typeof status !== 'string' || (status !== 'all' && !Object.hasOwn(submissionStatuses, status))
+            || typeof dateRange !== 'string' || !validDateRange
+            || typeof search !== 'string' || search.length > 100) {
+            return response.status(400).json({ error: { code: 'INVALID_QUERY', message: 'Check the request history filters or page number.' } });
+        }
+
+        console.log(`[INFO] bookings.student_history_started page=${page}`);
+
+        try {
+            let query = request.auth.supabase.from('request_items')
+                .select(
+                    'id,item_name,unit,quantity_scale,qty_requested,qty_approved,aid_remark,created_at,request:requests!inner(id,request_no,subject,purpose,borrow_date,return_date,status,staff_notes,denial_reason,created_at,requester_id)',
+                    { count: 'exact' },
+                )
+                .eq('request.requester_id', request.auth.user.id)
+                .order('created_at', { ascending: false })
+                .order('id')
+                .range((page - 1) * limit, page * limit - 1);
+
+            if (status !== 'all') query = query.eq('request.status', status);
+            if (dateRange === 'semester') query = query.gte('request.created_at', currentSemesterStart());
+
+            const searchText = search.trim();
+            if (searchText) {
+                const pattern = `%${escapeLikeValue(searchText)}%`;
+                query = /^REQ-/i.test(searchText)
+                    ? query.ilike('request.request_no', pattern)
+                    : query.ilike('item_name', pattern);
+            }
+
+            const { data, count, error } = await query.abortSignal(AbortSignal.timeout(10000));
+            if (error || !Array.isArray(data) || !Number.isSafeInteger(count) || count < 0
+                || data.some((row) => !row || typeof row.id !== 'string'
+                    || typeof row.item_name !== 'string' || !row.request
+                    || row.request.requester_id !== request.auth.user.id)) {
+                throw new Error('History unavailable');
+            }
+
+            const records = data.map(({ request: savedRequest, ...item }) => ({
+                item,
+                request: {
+                    id: savedRequest.id,
+                    request_no: savedRequest.request_no,
+                    subject: savedRequest.subject,
+                    purpose: savedRequest.purpose,
+                    borrow_date: savedRequest.borrow_date,
+                    return_date: savedRequest.return_date,
+                    status: savedRequest.status,
+                    staff_notes: savedRequest.staff_notes,
+                    denial_reason: savedRequest.denial_reason,
+                    created_at: savedRequest.created_at,
+                },
+            }));
+
+            console.log(`[INFO] bookings.student_history_completed count=${records.length} total=${count}`);
+
+            return response.json({ records, total: count, page, limit });
+        } catch {
+            console.error('[ERROR] bookings.student_history_failed nextAction=retry');
+
+            return response.status(503).json({ error: { code: 'BOOKINGS_UNAVAILABLE', message: 'Unable to load your borrowing history. Please try again.' } });
         }
     });
 
