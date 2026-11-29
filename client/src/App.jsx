@@ -16,6 +16,8 @@ import AdminDashboard from './admin/AdminDashboard.jsx'
 
 import PageNavigation from './components/PageNavigation.jsx'
 
+import StaffDeferredPage from './components/StaffDeferredPage.jsx'
+
 import StudentBookingRoute from './student/booking/StudentBookingRoute.jsx'
 
 import StudentHome from './student/home/StudentHome.jsx'
@@ -70,6 +72,27 @@ export function AppRoutes() {
                             <div className="admin-page"><AdminDashboard /></div>
                         } />
                         <Route path="/admin/bookings" element={<Navigate to="/inventory/admin" replace />} />
+                        <Route path="/staff/inventory" element={
+                            <StaffDeferredPage
+                                title="Inventory management"
+                                task="S4-20"
+                                description="Inventory management is separate from booking review. This area will manage catalogue items and stock; the booking review queue does not change inventory."
+                            />
+                        } />
+                        <Route path="/staff/returns" element={
+                            <StaffDeferredPage
+                                title="Returns"
+                                task="S4-26–S4-32"
+                                description="Staff return intake, inspection, and stock reconciliation are not available yet."
+                            />
+                        } />
+                        <Route path="/staff/records" element={
+                            <StaffDeferredPage
+                                title="Records"
+                                task="S4-33"
+                                description="Searchable staff booking and return history is not available yet."
+                            />
+                        } />
                     </Route>
                 </Route>
                 <Route path="*" element={
