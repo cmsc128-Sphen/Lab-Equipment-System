@@ -38,7 +38,7 @@
 :where(.admin-page) .booking-workspace {
   display: grid;
   grid-template-columns: minmax(290px, 335px) minmax(0, 1fr);
-  align-items: stretch;
+  align-items: start;
   gap: 16px;
 }
 
@@ -52,7 +52,6 @@
 
 :where(.admin-page) .booking-list-panel {
   display: flex;
-  min-height: 615px;
   flex-direction: column;
   overflow: hidden;
 }
@@ -111,6 +110,11 @@
   color: var(--ad-muted);
 }
 
+:where(.admin-page) .search-field input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
 :where(.admin-page) .search-field:focus-within {
   border-color: var(--ad-primary);
   outline: 2px solid var(--ad-line-soft);
@@ -150,6 +154,17 @@
   color: #fff;
   background: var(--ad-primary);
   border-color: var(--ad-primary);
+}
+
+:where(.admin-page) .status-filter select.active {
+  color: #fff;
+  background-color: var(--ad-primary);
+  border-color: var(--ad-primary);
+}
+
+:where(.admin-page) .status-filter select option {
+  color: var(--ad-ink);
+  background-color: var(--ad-surface);
 }
 
 :where(.admin-page) .booking-rows {
@@ -287,7 +302,6 @@
 
 :where(.admin-page) .review-panel {
   display: flex;
-  min-height: 615px;
   flex-direction: column;
   overflow: hidden;
 }
@@ -500,7 +514,7 @@
 
 :where(.admin-page) .decision-fields {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
   padding: 11px 16px 7px;
   margin-top: 4px;
@@ -583,7 +597,7 @@
   justify-content: space-between;
   gap: 15px;
   padding: 9px 16px;
-  margin-top: auto;
+  margin-top: 0;
   background: var(--ad-canvas);
   border-top: 1px solid var(--ad-line-soft);
 }
@@ -632,6 +646,17 @@
   cursor: not-allowed;
 }
 
+:where(.admin-page) .next-step .prepare-button:not(:disabled) {
+  color: #fff;
+  background: var(--ad-primary);
+  border-color: var(--ad-primary);
+}
+
+:where(.admin-page) .next-step .prepare-button:hover:not(:disabled) {
+  background: var(--ad-primary-hover);
+  border-color: var(--ad-primary-hover);
+}
+
 :where(.admin-page) .next-step small {
   color: var(--ad-muted);
   font-size: 8px;
@@ -669,6 +694,7 @@
 }
 
 :where(.admin-page) .no-selection {
+  min-height: 160px;
   align-items: center;
   justify-content: center;
   text-align: center;
@@ -705,10 +731,6 @@
     gap: 18px;
   }
 
-  :where(.admin-page) .booking-list-panel,
-  :where(.admin-page) .review-panel {
-    min-height: 690px;
-  }
 }
 
 @media (max-width: 1100px) {
@@ -769,9 +791,6 @@
     min-height: 0;
   }
 
-  :where(.admin-page) .review-panel {
-    min-height: 610px;
-  }
 }
 
 @media (max-width: 520px) {

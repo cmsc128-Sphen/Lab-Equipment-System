@@ -4,6 +4,8 @@ import { Link, NavLink, useLocation } from 'react-router'
 
 import { useAuth } from '../auth/AuthContext.js'
 
+import StaffDutyButton from './StaffDutyButton.jsx'
+
 import departmentMark from '../student/booking/assets/department-mark.png'
 
 export default function PageNavigation() {
@@ -62,6 +64,9 @@ export default function PageNavigation() {
                     <NavLink to="/inventory/admin">Booking review</NavLink>
                 )}
             </nav>
+            {['admin', 'lab_aid'].includes(profile.role) && (
+                <StaffDutyButton key={profile.id} profile={profile} />
+            )}
             <details
                 className="page-navigation-account"
                 ref={accountDropdown}

@@ -1,4 +1,5 @@
 -- Additive booking review API. No table-wide write grants and no seed data.
+-- Requires notification tables and booking-notifications.sql before this connected version.
 begin;
 
 create or replace function les_private.review_booking(
@@ -121,6 +122,9 @@ begin
         reviewed_by = case when p_action = 'ready' then reviewed_by else actor.id end,
         reviewed_at = case when p_action = 'ready' then reviewed_at else now() end
     where id = booking.id;
+
+    -- Queue from the committed state/allocations in this same transaction, including direct RPC calls.
+    perform les_private.enqueue_booking_notification(booking.id, 'booking.' || p_action);
 end;
 $$;
 

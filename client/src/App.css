@@ -69,6 +69,74 @@
     min-width: 0;
 }
 
+.staff-duty-control {
+    position: relative;
+    flex-shrink: 0;
+}
+
+.staff-duty-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 40px;
+    padding: 8px 12px;
+    color: #fff;
+    background: transparent;
+    border: 1px solid #c9dccf;
+    border-radius: 4px;
+    font: inherit;
+    font-size: 14px;
+}
+
+.staff-duty-button.is-on-duty {
+    color: #204b32;
+    background: #edf3ef;
+    border-color: #edf3ef;
+}
+
+.staff-duty-button:hover:not(:disabled) {
+    box-shadow: inset 0 0 0 1px currentColor;
+}
+
+.staff-duty-button:focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: 3px;
+}
+
+.staff-duty-button:disabled {
+    cursor: wait;
+    opacity: 0.65;
+}
+
+.staff-duty-indicator {
+    width: 8px;
+    height: 8px;
+    background: currentColor;
+    border-radius: 50%;
+}
+
+.staff-duty-error {
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    width: min(300px, 80vw);
+    padding: 12px;
+    color: #2b312e;
+    background: #fff;
+    border: 1px solid #d5dad7;
+    border-radius: 4px;
+    font-size: 14px;
+}
+
+.staff-duty-error button {
+    margin-top: 8px;
+    padding: 6px 12px;
+    color: #2f6b47;
+    background: #fff;
+    border: 1px solid currentColor;
+    border-radius: 4px;
+}
+
 .page-navigation-account summary {
     display: flex;
     align-items: center;
