@@ -224,3 +224,134 @@ test('an expired session while checking an unresolved booking offers sign-in fro
 
     expect(attempts[1]).toEqual(attempts[0])
 })
+
+test('a proxy 502 while the API restarts keeps the draft and the retry confirms the one saved request', async ({ page }) => {
+    await mockInventory(page)
+
+    const attempts = []
+
+    await page.route('**/api/bookings', async (route) => {
+        expect(route.request().method()).toBe('POST')
+
+        attempts.push(route.request().postDataJSON())
+
+        // The proxy returns an empty body when it cannot reach the API.
+        if (attempts.length === 1) await route.fulfill({ status: 502, contentType: 'text/plain', body: '' })
+        else await route.fulfill({ json: { reference: 'REQ-RESTART', status: 'Pending' } })
+    })
+
+    await signInAs(page)
+
+    await fillBooking(page)
+
+    await page.getByRole('button', { name: 'Submit request', exact: true }).click()
+
+    const recovery = page.getByRole('alert').filter({ hasText: "We couldn't confirm your last request" })
+
+    await expect(recovery).toContainText("The booking service didn't respond. It may be restarting. Your entries are kept. Wait a moment, then select Check request status. Your request won't be saved twice.")
+
+    const subject = page.getByLabel('Subject', { exact: true })
+
+    await expect(subject).toBeDisabled()
+
+    // Reopen without tab storage to verify the saved draft survives.
+    await page.evaluate(() => sessionStorage.clear())
+
+    await page.reload()
+
+    await expect(recovery).toBeVisible()
+
+    await expect(subject).toHaveValue('Chem 16')
+
+    await expect(subject).toBeDisabled()
+
+    await page.getByRole('button', { name: 'Check request status', exact: true }).click()
+
+    await expect(page.getByRole('heading', { name: 'Request saved', exact: true })).toBeVisible()
+
+    await expect(page.getByRole('status').filter({ hasText: 'REQ-RESTART' })).toContainText('Pending')
+
+    expect(attempts).toHaveLength(2)
+
+    expect(attempts[1]).toEqual(attempts[0])
+})
+
+test('a non-JSON 200 response stays unresolved until the replay confirms it', async ({ page }) => {
+    await mockInventory(page)
+
+    const attempts = []
+
+    await page.route('**/api/bookings', async (route) => {
+        expect(route.request().method()).toBe('POST')
+
+        attempts.push(route.request().postDataJSON())
+
+        // A successful HTTP status alone cannot confirm a booking.
+        if (attempts.length === 1) await route.fulfill({ status: 200, contentType: 'text/html', body: '<html>' })
+        else await route.fulfill({ json: { reference: 'REQ-HTML', status: 'Pending' } })
+    })
+
+    await signInAs(page)
+
+    await fillBooking(page)
+
+    await page.getByRole('button', { name: 'Submit request', exact: true }).click()
+
+    const recovery = page.getByRole('alert').filter({ hasText: "We couldn't confirm your last request" })
+
+    await expect(recovery).toContainText("We couldn't confirm your request was saved. Select Check request status. It won't be saved twice.")
+
+    await page.getByRole('button', { name: 'Check request status', exact: true }).click()
+
+    await expect(page.getByRole('heading', { name: 'Request saved', exact: true })).toBeVisible()
+
+    await expect(page.getByRole('status').filter({ hasText: 'REQ-HTML' })).toContainText('Pending')
+
+    expect(attempts).toHaveLength(2)
+
+    expect(attempts[1]).toEqual(attempts[0])
+})
+
+test('a replay after staff disapproval shows the actual status after reopening', async ({ page }) => {
+    await mockInventory(page)
+
+    const attempts = []
+
+    await page.route('**/api/bookings', async (route) => {
+        expect(route.request().method()).toBe('POST')
+
+        attempts.push(route.request().postDataJSON())
+
+        // Staff review takes place after the save whose response was lost.
+        if (attempts.length === 1) await route.abort('connectionreset')
+        else await route.fulfill({ json: { reference: 'REQ-DENIED', status: 'Disapproved', replayed: true } })
+    })
+
+    await signInAs(page)
+
+    await fillBooking(page)
+
+    await page.getByRole('button', { name: 'Submit request', exact: true }).click()
+
+    const recovery = page.getByRole('alert').filter({ hasText: "We couldn't confirm your last request" })
+
+    await expect(recovery).toBeVisible()
+
+    await page.evaluate(() => sessionStorage.clear())
+
+    await page.reload()
+
+    await expect(recovery).toBeVisible()
+
+    await page.getByRole('button', { name: 'Check request status', exact: true }).click()
+
+    const status = page.getByRole('status').filter({ hasText: 'REQ-DENIED' })
+
+    await expect(status).toContainText('Disapproved')
+
+    await expect(status).toContainText('Lab staff have already reviewed this request.')
+
+    expect(attempts).toHaveLength(2)
+
+    expect(attempts[1]).toEqual(attempts[0])
+})

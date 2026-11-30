@@ -291,6 +291,25 @@ test('a replay after review returns the saved current status rather than a false
     assert.equal((await response.json()).status, 'Approved');
 });
 
+test('a replay after staff disapproval returns the original reference and current status', async (context) => {
+    const reference = 'REQ-2026-7';
+
+    // The database returns the reviewed request for the original submission key.
+    const { url } = await fixture(context, { role: 'student', submitResult: {
+        id: bookingId, reference, status: 'denied', createdAt: '2026-11-20T10:00:00+00:00', replayed: true,
+    } });
+
+    const response = await submit(url, submission());
+
+    assert.equal(response.status, 200);
+
+    const result = await response.json();
+
+    assert.equal(result.reference, reference);
+
+    assert.equal(result.status, 'Disapproved');
+});
+
 test('a key reused for different content gives a conflict instead of confirming the changed draft', async (context) => {
     const { url } = await fixture(context, { role: 'student', submitError: 'BOOKING_SUBMISSION_CONFLICT' });
 
