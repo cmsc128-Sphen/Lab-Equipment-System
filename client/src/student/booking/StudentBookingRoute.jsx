@@ -6,7 +6,14 @@ import { getIdToken } from '../../auth/getIdToken.js'
 import { getItems } from '../../data/items.js'
 import { createRequestSubmitter } from '../../services/bookingRequests.js'
 import { toBookingItem } from '../../data/inventoryClient.js'
-import { readInventoryCart, writeInventoryCart } from '../inventoryCart.js'
+import {
+    BOOKING_DRAFT_READ_ERROR,
+    clearBookingDraft,
+    readBookingDraft,
+    readInventoryCart,
+    writeBookingDraft,
+    writeInventoryCart,
+} from '../inventoryCart.js'
 
 import BookingPage from './BookingPage.jsx'
 
@@ -15,21 +22,7 @@ const submitRequest = createRequestSubmitter({
     getAccessToken: getIdToken,
 })
 
-const FORM_KEY = 'lab-equipment-booking-form'
-
-// Details and submission key survive a sign-in in this tab, for the same account only.
-function readSavedForm(profileId) {
-    try {
-        const saved = JSON.parse(sessionStorage.getItem(FORM_KEY))
-        return saved?.profileId === profileId
-            && saved.form
-            && typeof saved.submissionKey === 'string'
-            ? saved
-            : null
-    } catch {
-        return null
-    }
-}
+const SAVE_DRAFT_NOTE = "This browser couldn't save your draft. Keep this tab open until you see a reference number; closing it will lose your entries."
 
 export default function StudentBookingRoute() {
     const { profile, signOut } = useAuth()
@@ -45,36 +38,53 @@ export default function StudentBookingRoute() {
 }
 
 function StudentBookingContent({ profile, signOut }) {
-    const [savedForm] = useState(() => readSavedForm(profile.id))
+    const [draft] = useState(() => {
+        try {
+            return { savedForm: readBookingDraft(profile.id), error: '' }
+        } catch (error) {
+            return { savedForm: null, error: error.message }
+        }
+    })
+    const [draftUnreadable, setDraftUnreadable] = useState(draft.error === BOOKING_DRAFT_READ_ERROR)
+    // Blocked or missing storage throws browser text; show the actionable note instead.
+    const [draftNote, setDraftNote] = useState(draft.error && !draftUnreadable ? SAVE_DRAFT_NOTE : '')
     const [inventoryVersion, setInventoryVersion] = useState(0)
+    const [inventoryStatus, setInventoryStatus] = useState('loading')
 
-    const saveForm = useCallback((form, submissionKey) => {
+    const saveForm = useCallback((form, submissionKey, attempt) => {
+        if (draftUnreadable) return false
+
         try {
             if (form) {
-                sessionStorage.setItem(
-                    FORM_KEY,
-                    JSON.stringify({
-                        profileId: profile.id,
-                        form,
-                        submissionKey,
-                    })
-                )
+                const { subject, purpose, purposeOther, borrowDate, returnDate } = form
+                writeBookingDraft(profile.id, {
+                    form: { subject, purpose, purposeOther, borrowDate, returnDate },
+                    submissionKey,
+                    attempt: attempt ?? null,
+                })
             } else {
-                sessionStorage.removeItem(FORM_KEY)
+                clearBookingDraft(profile.id)
             }
+            setDraftNote('')
+            return true
         } catch {
-            // Form details may not survive without session storage.
+            setDraftNote(SAVE_DRAFT_NOTE)
+            return false
         }
-    }, [profile.id])
+    }, [draftUnreadable, profile.id])
 
     const reloadInventory = useCallback(
-        () => setInventoryVersion((version) => version + 1),
+        () => {
+            // Mark the retry before the booking page can see the previous failure.
+            setInventoryStatus('loading')
+            setInventoryVersion((version) => version + 1)
+        },
         []
     )
 
     // Signing out sends the student to login.
     const signInAgain = useCallback(() => {
-        signOut().catch(() => {})
+        signOut({ reauthenticate: true }).catch(() => {})
     }, [signOut])
 
     const [inventory, setInventory] = useState([])
@@ -97,12 +107,25 @@ function StudentBookingContent({ profile, signOut }) {
     }
 
     // Load only the cart belonging to this authenticated profile.
-    const [cart] = useState(() => loadCart(profile.id))
+    const [cart, setCart] = useState(() => loadCart(profile.id))
     const activeCart = cart.userId === profile.id
         ? cart
         : { userId: profile.id, items: [], error: '' }
 
     const [cartError, setCartError] = useState(activeCart.error)
+
+    function discardDraft() {
+        try {
+            clearBookingDraft(profile.id)
+            setDraftUnreadable(false)
+            writeInventoryCart(profile.id, [])
+            setCart({ userId: profile.id, items: [], error: '' })
+            setCartError('')
+            setDraftNote('')
+        } catch {
+            setDraftNote(SAVE_DRAFT_NOTE)
+        }
+    }
 
     const saveDraft = useCallback((items) => {
         if (activeCart.error) return
@@ -123,6 +146,7 @@ function StudentBookingContent({ profile, signOut }) {
                 if (!active) return
 
                 setInventory(items.map(toBookingItem))
+                setInventoryStatus('loaded')
                 setInventoryNote(
                     items.length
                         ? ''
@@ -130,7 +154,10 @@ function StudentBookingContent({ profile, signOut }) {
                 )
             })
             .catch((error) => {
-                if (active) setInventoryNote(error.message)
+                if (!active) return
+
+                setInventoryNote(error.message)
+                setInventoryStatus('failed')
             })
 
         return () => {
@@ -154,13 +181,16 @@ function StudentBookingContent({ profile, signOut }) {
                 borrower={{ studentId: profile.id_number }}
                 initialItems={cart.items}
                 onDraftChange={saveDraft}
-                savedForm={savedForm}
+                savedForm={draft.savedForm}
                 onFormChange={saveForm}
+                onDiscardDraft={discardDraft}
                 onStockChanged={reloadInventory}
                 onSignIn={signInAgain}
                 submitRequest={submitRequest}
-                draftNote={cartError}
+                draftUnreadable={draftUnreadable}
+                draftNote={[cartError, draftUnreadable && draft.error, draftNote].filter(Boolean).join(' ')}
                 inventory={inventory}
+                inventoryStatus={inventoryStatus}
                 inventoryNote={inventoryNote}
             />
         </div>

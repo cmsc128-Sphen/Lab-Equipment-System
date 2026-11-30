@@ -440,6 +440,14 @@
   background: var(--bk-primary-soft);
   border-color: var(--bk-primary);
 }
+:where(.booking-app) .booking-feedback.booking-recovery {
+  margin: 0 0 14px;
+}
+:where(.booking-app) .booking-recovery .text-button,
+:where(.booking-app) .book-button.booking-recovery {
+  min-height: 44px;
+  min-width: 44px;
+}
 
 /* Item picker: paginated student inventory */
 :where(.booking-app) .item-picker {

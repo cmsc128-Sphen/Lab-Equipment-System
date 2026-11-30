@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { bookingPayload, recheckErrors, refreshDraft, validateBooking } from './booking.js'
+import { bookingPayload, isUncertainFailure, recheckErrors, reconcileDraft, refreshDraft, validateBooking } from './booking.js'
 import { createRequestSubmitter } from '../../services/bookingRequests.js'
+import { readBookingDraft, writeBookingDraft } from '../inventoryCart.js'
 
 const form = { studentId: '2026-00001', subject: 'Chemistry 16', purpose: 'Research', borrowDate: '2026-11-01', returnDate: '2026-11-02' }
 const equipment = { id: 'beaker', name: 'Beaker', category: 'equipment', quantity: '2', unit: 'pcs', available: 3 }
@@ -103,6 +104,52 @@ test('refreshing a draft keeps quantities, updates stock and drops missing items
   assert.ok(validateBooking(form, items, '2026-10-30')['item-beaker'], 'stale quantity is checked against current stock')
 })
 
+test('an empty inventory ends a stock check and removes every draft item', () => {
+  assert.deepEqual(reconcileDraft(form, [equipment, chemical], [], true), {
+    items: [],
+    errors: {},
+    failure: 'No longer available, removed from your request: Beaker, Salt. Stock was updated. Check your items, then submit again.',
+  })
+})
+
+test('an empty inventory outside a stock check only reports the removed items', () => {
+  assert.deepEqual(reconcileDraft(form, [equipment, chemical], [], false), {
+    items: [],
+    errors: null,
+    failure: 'No longer available, removed from your request: Beaker, Salt.',
+  })
+})
+
+test('a stock check reports removed items and quantity errors against live stock', () => {
+  const liveBeaker = { ...equipment, available: 1 }
+  assert.deepEqual(reconcileDraft(form, [equipment, chemical], [liveBeaker], true), {
+    items: [liveBeaker],
+    errors: { 'item-beaker': 'Only 1 pcs currently available.' },
+    failure: 'No longer available, removed from your request: Salt. Stock changed for the items below. Lower the quantities, then submit again.',
+  })
+})
+
+test('reconciling again leaves form values and entered quantity strings intact', () => {
+  const fields = { ...form }
+  const draft = [{ ...equipment, quantity: '02' }, { ...chemical, quantity: '0.25' }]
+  const first = reconcileDraft(fields, draft, [equipment, chemical], true)
+  const retried = reconcileDraft(fields, first.items, [{ ...equipment, available: 4 }, chemical], true)
+
+  assert.deepEqual(fields, form)
+  assert.deepEqual(first.items.map((item) => item.quantity), ['02', '0.25'])
+  assert.deepEqual(retried.items.map((item) => item.quantity), ['02', '0.25'])
+  assert.equal(retried.items[0].available, 4)
+})
+
+test('an unchanged inventory outside a stock check leaves feedback intact', () => {
+  const items = [equipment, chemical]
+  assert.deepEqual(reconcileDraft(form, items, items, false), {
+    items,
+    errors: null,
+    failure: null,
+  })
+})
+
 test('API adapter uses the current access token and returns the confirmed response', async () => {
   let sent
   const submit = createRequestSubmitter({ endpoint: '/agreed-endpoint', getAccessToken: async () => 'test-token', fetchImpl: async (url, options) => {
@@ -154,6 +201,55 @@ test('every attempt carries a timeout signal and the same key is resent on retry
   assert.equal((await submit(payload)).reference, 'REQ-1')
   assert.ok(sent.every((options) => options.signal instanceof AbortSignal))
   assert.deepEqual(sent.map((options) => JSON.parse(options.body).submissionKey), ['draft-key', 'draft-key'])
+})
+
+test('only booking rejections establish a definite outcome', () => {
+  for (const [code, expected] of [
+    ['NETWORK', true],
+    ['UNCERTAIN', true],
+    ['SUBMISSION_UNAVAILABLE', true],
+    ['REQUEST_FAILED', true],
+    ['', true],
+    [undefined, true],
+    ['SESSION_EXPIRED', true],
+    ['BOOKING_STOCK_EXCEEDED', false],
+    ['BOOKING_SUBMISSION_CONFLICT', false],
+  ]) {
+    assert.equal(isUncertainFailure(code), expected, String(code))
+  }
+})
+
+test('reopening after a lost response sends the same request body and returns the original reference', async () => {
+  const values = new Map()
+  const storage = {
+    getItem(key) { return values.get(key) ?? null },
+    setItem(key, value) { values.set(key, value) },
+  }
+  const userId = 'student-a'
+  const fields = { subject: ' Chemistry 16 ', purpose: 'Other', purposeOther: ' Science fair ', borrowDate: form.borrowDate, returnDate: form.returnDate }
+  const submissionKey = 'draft-key'
+  const attempt = bookingPayload(fields, [equipment, chemical], submissionKey)
+  let firstBody
+  const submitter = (fetchImpl) => createRequestSubmitter({ endpoint: '/api/bookings', getAccessToken: async () => 'token', fetchImpl })
+  const submit = submitter(async (_url, { body }) => {
+    firstBody = body
+    throw new TypeError('Failed to fetch')
+  })
+
+  writeBookingDraft(userId, { form: fields, submissionKey, attempt }, storage)
+  await assert.rejects(submit(attempt), { code: 'NETWORK' })
+
+  const reopened = readBookingDraft(userId, storage)
+  const result = { reference: 'REQ-1', status: 'Pending' }
+  let retryBody
+  const retry = submitter(async (_url, { body }) => {
+    retryBody = body
+    return new Response(JSON.stringify(result), { status: 200 })
+  })
+
+  assert.deepEqual(await retry(reopened.attempt), result)
+  assert.equal(retryBody, firstBody)
+  assert.equal(JSON.parse(retryBody).submissionKey, submissionKey)
 })
 
 test('a reused key with changed details surfaces the server conflict code', async () => {

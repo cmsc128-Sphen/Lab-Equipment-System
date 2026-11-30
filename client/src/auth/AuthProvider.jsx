@@ -7,7 +7,7 @@ import { getSupabase } from './supabase.js'
 import { loadAccount } from './loadAccount.js'
 
 import { updateStaffDuty } from '../services/staffDuty.js'
-import { clearInventoryCart } from '../student/inventoryCart.js'
+import { clearInventoryCart, clearInventoryCartForReauth } from '../student/inventoryCart.js'
 
 export default function AuthProvider({ children }) {
     const [account, setAccount] = useState({
@@ -68,7 +68,8 @@ export default function AuthProvider({ children }) {
                 if (!session) {
                     if (signedOutUserId) {
                         try {
-                            clearInventoryCart(signedOutUserId)
+                            // Expired sessions keep unresolved attempts; a deliberate signOut() clears them afterwards.
+                            clearInventoryCartForReauth(signedOutUserId)
                         } catch {
                             cartCleanupFailed.current = true
                             setAccount({
@@ -170,7 +171,7 @@ export default function AuthProvider({ children }) {
         }
     }
 
-    async function signOut() {
+    async function signOut({ reauthenticate = false } = {}) {
         const userId = account.profile?.id ?? activeUserId.current
         const { error } = await getSupabase().auth.signOut({ scope: 'local' })
 
@@ -180,7 +181,8 @@ export default function AuthProvider({ children }) {
 
         if (userId) {
             try {
-                clearInventoryCart(userId)
+                if (reauthenticate) clearInventoryCartForReauth(userId)
+                else clearInventoryCart(userId)
                 cartCleanupFailed.current = false
             } catch {
                 cartCleanupFailed.current = true

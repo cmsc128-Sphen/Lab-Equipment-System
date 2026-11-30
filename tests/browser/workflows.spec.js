@@ -225,10 +225,16 @@ test('a lost submission response retries with the same key and accepts an alread
 
     await expect(page.getByRole('alert')).toContainText('Could not reach the server')
 
-    // Reloading the same tab should preserve the form and retry key.
+    // Closing the tab drops sessionStorage; the account-scoped draft must still hold the retry key.
+    await page.evaluate(() => sessionStorage.clear())
+
     await page.reload()
 
-    await page.getByRole('button', { name: 'Submit request', exact: true }).click()
+    await expect(page.getByRole('alert').filter({ hasText: "We couldn't confirm your last request" })).toBeVisible()
+
+    await expect(page.getByLabel('Subject', { exact: true })).toBeDisabled()
+
+    await page.getByRole('button', { name: 'Check request status', exact: true }).click()
 
     await expect(page.getByRole('heading', { name: 'Request saved', exact: true })).toBeVisible()
 
