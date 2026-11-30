@@ -74,10 +74,15 @@ Props:
 - `onDraftChange(items)`: called after every draft change, and with `[]` once a
   request is saved. The student route uses it to keep the inventory page's
   booking cart (`../inventoryCart.js`) in step with this page.
-- `draftNote`: message shown when the saved cart cannot be read or written.
-- `savedForm` / `onFormChange(form, submissionKey)`: the student route keeps the
-  details and submission key in this tab's session storage (same account only),
-  so a sign-in after an expired session restores them; cleared once saved.
+- `draftNote`: message shown when the cart or booking draft cannot be read or written.
+- `savedForm`: restores `{ form, submissionKey, attempt }`, with `attempt` set to
+  the unresolved request payload or `null`.
+- `onFormChange(form, submissionKey, attempt)`: saves the details and key and
+  stores the exact payload synchronously before the first send. A `null` form
+  clears the draft after confirmation. Returning `false` signals a storage
+  failure, and the page keeps the attempt in memory.
+- `onDiscardDraft()`: clears the saved draft and empties the cart.
+  `draftUnreadable` shows the discard action when the saved draft is corrupt.
 - `onStockChanged()`: called when the server reports changed stock; the route
   reloads inventory and the page highlights the items that no longer fit.
 - `onSignIn()`: shown as "Sign in again" after an expired session.
@@ -110,10 +115,13 @@ The student route sends this to `POST /api/bookings`:
 
 The `submit_booking` database function (`database/student-bookings.sql`) takes
 the owner from the session, rechecks dates, active items, units and current
-stock, and saves the header and lines atomically as Pending. The page keeps one
-`submissionKey` per draft, so a retry after an uncertain failure returns the
-request already saved instead of creating a second one; the key changes only
-after "Create another request". The client never changes stock.
+stock, and saves the header and lines atomically as Pending. The student route
+keeps the form, key, and attempted payload in account-scoped localStorage, next
+to the booking cart. After reopening the tab, "Check request status" resends the
+same payload and returns the original reference if it was saved. Details stay
+locked until the attempt resolves or the student confirms "Discard draft".
+Signing out or losing the session clears the cart and draft. The client never
+changes stock.
 
 Quantities are integer hundredths, as stored in `request_items` (2 pcs = 200,
 25.5 mL = 2550). Units are not sent; the server uses the item's own unit.

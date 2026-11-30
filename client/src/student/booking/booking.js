@@ -55,6 +55,11 @@ export function bookingPayload(form, items, submissionKey) {
   }
 }
 
+export function isUncertainFailure(code) {
+  // Only a booking rejection proves this payload was not saved; a lost session says nothing about an earlier attempt.
+  return typeof code !== 'string' || !code.startsWith('BOOKING_')
+}
+
 // Draft items keep their quantity; name, unit and stock come from the current inventory.
 // Items missing from it (inactive or removed) are dropped and returned separately.
 export function refreshDraft(draft, inventory) {
