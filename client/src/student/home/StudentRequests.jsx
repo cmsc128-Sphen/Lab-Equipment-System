@@ -6,6 +6,7 @@ import { useAuth } from '../../auth/AuthContext.js'
 
 import { getIdToken } from '../../auth/getIdToken.js'
 import { createStudentRequestClient, formatHistoryQuantity, formatStudentDate, studentRequestStatuses } from '../../services/studentRequests.js'
+import { manilaToday } from '../booking/booking.js'
 import './studentHome.css'
 
 const requestClient = createStudentRequestClient({ getAccessToken: getIdToken })
@@ -16,15 +17,6 @@ const statusOptions = [
     { value: 'all', label: 'All statuses' },
     ...Object.entries(studentRequestStatuses).map(([key, label]) => ({ value: key, label })),
 ]
-
-function manilaToday() {
-    const parts = new Intl.DateTimeFormat('en-CA', {
-        year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'Asia/Manila',
-    }).formatToParts(new Date())
-    const part = (type) => parts.find((value) => value.type === type).value
-
-    return `${part('year')}-${part('month')}-${part('day')}`
-}
 
 function StatusBadge({ statusKey, label }) {
     return (

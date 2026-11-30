@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { bookingPayload, isUncertainFailure, recheckErrors, reconcileDraft, refreshDraft, validateBooking } from './booking.js'
+import { bookingPayload, isUncertainFailure, manilaToday, recheckErrors, reconcileDraft, refreshDraft, validateBooking } from './booking.js'
 import { createRequestSubmitter } from '../../services/bookingRequests.js'
 import { readBookingDraft, writeBookingDraft } from '../inventoryCart.js'
 
@@ -33,6 +33,25 @@ test('rejects empty forms, past/reversed dates and nonexistent calendar dates', 
   assert.ok(validate({ ...form, returnDate: '2026-10-31' }).returnDate)
   assert.ok(validate({ ...form, borrowDate: '2026-02-30' }).borrowDate)
   assert.ok(validate({ ...form, borrowDate: '' }).borrowDate)
+})
+
+test('Manila today advances at Philippine midnight, including the new year', () => {
+  assert.equal(manilaToday(new Date('2026-11-30T15:59:59Z')), '2026-11-30')
+  assert.equal(manilaToday(new Date('2026-11-30T16:00:00Z')), '2026-12-01')
+  assert.equal(manilaToday(new Date('2026-12-31T16:00:00Z')), '2027-01-01')
+})
+
+test('booking date rules use the Manila calendar date', () => {
+  const today = manilaToday(new Date('2026-11-30T16:30:00Z'))
+  const validateDates = (borrowDate, returnDate) => validateBooking({ ...form, borrowDate, returnDate }, [equipment], today)
+
+  assert.deepEqual(validateDates('2026-11-30', '2026-12-01'), { borrowDate: 'Borrowing date cannot be in the past.' })
+  assert.deepEqual(validateDates('2026-12-01', '2026-12-01'), {})
+  assert.deepEqual(validateDates('2026-12-01', '2026-11-30'), { returnDate: 'Return date must be on or after borrowing date.' })
+  assert.deepEqual(validateDates('2026-02-30', '2026-13-01'), {
+    borrowDate: 'Choose a valid borrowing date.',
+    returnDate: 'Choose a valid return date.',
+  })
 })
 
 test('rejects empty selection, duplicate items and invalid quantities', () => {
@@ -94,6 +113,12 @@ test('builds a trimmed payload with integer-hundredth quantities and no borrower
   assert.equal(bookingPayload(form, [{ ...chemical, quantity: '0.29' }]).items[0].quantity, 29)
   assert.equal('borrower' in payload, false)
   assert.equal(bookingPayload(form, [equipment], 'key-1').submissionKey, 'key-1')
+})
+
+test('booking payload preserves date-only strings', () => {
+  const payload = bookingPayload({ ...form, borrowDate: '2026-12-31', returnDate: '2027-01-01' }, [equipment], 'draft-key')
+  assert.equal(payload.borrowDate, '2026-12-31')
+  assert.equal(payload.returnDate, '2027-01-01')
 })
 
 test('refreshing a draft keeps quantities, updates stock and drops missing items', () => {
@@ -163,13 +188,44 @@ test('API adapter uses the current access token and returns the confirmed respon
 
 test('API adapter rejects missing/expired sessions and surfaces server validation', async () => {
   const missing = createRequestSubmitter({ endpoint: '/requests', getAccessToken: async () => null, fetchImpl: () => assert.fail('must not call server') })
+
   await assert.rejects(missing({}), /session has expired/)
-  for (const [status, message] of [[401, 'session has expired'], [422, 'Not enough stock']]) {
-    const submit = createRequestSubmitter({ endpoint: '/requests', getAccessToken: async () => 'token', fetchImpl: async () => new Response(JSON.stringify({ message: 'Not enough stock' }), { status }) })
-    await assert.rejects(submit({}), new RegExp(message))
-  }
+
+  // A coded stock rejection keeps the server's message and code.
   const backend = createRequestSubmitter({ endpoint: '/api/bookings', getAccessToken: async () => 'token', fetchImpl: async () => new Response(JSON.stringify({ error: { code: 'BOOKING_STOCK_EXCEEDED', message: 'An item no longer has enough stock.' } }), { status: 409 }) })
-  await assert.rejects(backend({}), /no longer has enough stock/)
+
+  await assert.rejects(backend({}), { code: 'BOOKING_STOCK_EXCEEDED', message: 'An item no longer has enough stock.' })
+})
+
+test('gateway and service errors without a server code tell students to wait and check status', async () => {
+  // Proxies can return an empty body, HTML, or JSON with no booking error code.
+  for (const [status, contentType, body] of [
+    [502, 'text/plain', ''],
+    [503, 'application/json', JSON.stringify({ error: { message: 'Unavailable' } })],
+    [504, 'text/html', '<html>'],
+  ]) {
+    const submit = createRequestSubmitter({ endpoint: '/api/bookings', getAccessToken: async () => 'token', fetchImpl: async () => new Response(body, { status, headers: { 'Content-Type': contentType } }) })
+
+    await assert.rejects(submit({}), {
+      code: 'SERVICE_UNAVAILABLE',
+      message: "The booking service didn't respond. It may be restarting. Your entries are kept. Wait a moment, then select Check request status. Your request won't be saved twice.",
+    }, `HTTP ${status}`)
+  }
+})
+
+test('other errors without a server code leave the save outcome unresolved', async () => {
+  // A message on its own does not establish that the booking was rejected.
+  for (const [status, contentType, body] of [
+    [500, 'text/html', '<html>'],
+    [422, 'application/json', JSON.stringify({ message: 'Not enough stock' })],
+  ]) {
+    const submit = createRequestSubmitter({ endpoint: '/api/bookings', getAccessToken: async () => 'token', fetchImpl: async () => new Response(body, { status, headers: { 'Content-Type': contentType } }) })
+
+    await assert.rejects(submit({}), {
+      code: 'REQUEST_FAILED',
+      message: "We couldn't confirm whether your request was saved. Your entries are kept. Select Check request status. It won't be saved twice.",
+    }, `HTTP ${status}`)
+  }
 })
 
 test('failures carry a code so the page can offer retry, sign-in or a stock recheck', async () => {
@@ -178,11 +234,19 @@ test('failures carry a code so the page can offer retry, sign-in or a stock rech
 
   // Network failure, including a timeout, keeps the retry message.
   assert.equal(await code(submitter(async () => { throw new TypeError('Failed to fetch') })), 'NETWORK')
-  await assert.rejects(submitter(async () => { throw new TypeError('Failed to fetch') })({}), /will not be saved twice/)
+  await assert.rejects(submitter(async () => { throw new TypeError('Failed to fetch') })({}), {
+    message: "Could not reach the server. Your entries are kept. Select Check request status. Your request won't be saved twice.",
+  })
+
   // Expired session: missing token, failing token refresh, or a 401.
   assert.equal(await code(submitter(() => assert.fail(), async () => null)), 'SESSION_EXPIRED')
   assert.equal(await code(submitter(() => assert.fail(), async () => { throw new Error('refresh failed') })), 'SESSION_EXPIRED')
-  assert.equal(await code(submitter(async () => new Response('{}', { status: 401 }))), 'SESSION_EXPIRED')
+
+  await assert.rejects(submitter(async () => new Response('{}', { status: 401 }))({}), {
+    code: 'SESSION_EXPIRED',
+    message: 'Your session has expired. Sign in again, then submit. Your entries are kept.',
+  })
+
   // Changed stock keeps the server's code.
   assert.equal(await code(submitter(async () => new Response(JSON.stringify({ error: { code: 'BOOKING_STOCK_EXCEEDED', message: 'x' } }), { status: 409 }))), 'BOOKING_STOCK_EXCEEDED')
   // A success whose body is lost is uncertain, not a failure the student should abandon.
@@ -207,6 +271,7 @@ test('only booking rejections establish a definite outcome', () => {
   for (const [code, expected] of [
     ['NETWORK', true],
     ['UNCERTAIN', true],
+    ['SERVICE_UNAVAILABLE', true],
     ['SUBMISSION_UNAVAILABLE', true],
     ['REQUEST_FAILED', true],
     ['', true],

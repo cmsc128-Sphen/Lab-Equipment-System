@@ -1,6 +1,11 @@
-export function localDate() {
-  const now = new Date()
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+// The server and database use Asia/Manila for booking dates.
+export function manilaToday(now = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'Asia/Manila',
+  }).formatToParts(now)
+  const part = (type) => parts.find((value) => value.type === type).value
+
+  return `${part('year')}-${part('month')}-${part('day')}`
 }
 
 function validDate(value) {
@@ -9,7 +14,7 @@ function validDate(value) {
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value
 }
 
-export function validateBooking(form, items, today = localDate()) {
+export function validateBooking(form, items, today = manilaToday()) {
   const errors = {}
   if (!form.subject.trim()) errors.subject = 'Enter your subject.'
   if (!form.purpose) errors.purpose = 'Choose the purpose of your request.'
@@ -38,7 +43,7 @@ export function validateBooking(form, items, today = localDate()) {
 }
 
 // After a failed submit, keep only the errors that still apply (with current messages); never add new ones while typing.
-export function recheckErrors(current, form, items, today = localDate()) {
+export function recheckErrors(current, form, items, today = manilaToday()) {
   const latest = validateBooking(form, items, today)
   return Object.fromEntries(Object.keys(current).filter((key) => current[key] && latest[key]).map((key) => [key, latest[key]]))
 }
