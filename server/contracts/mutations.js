@@ -1,0 +1,41 @@
+// Existing public contracts, including their different recovery guarantees.
+// This registry describes operations; it does not dispatch them or authorize callers.
+const mutationContracts = Object.freeze({
+    submitBooking: Object.freeze({
+        rpc: 'submit_booking',
+        operationKey: 'submissionKey',
+        expectedVersion: null,
+        recovery: 'retry_same_payload',
+        uncertainCode: 'SUBMISSION_UNAVAILABLE',
+    }),
+    reviewBooking: Object.freeze({
+        rpc: 'review_booking',
+        operationKey: null,
+        expectedVersion: 'updatedAt',
+        recovery: 'refresh_before_retry',
+        uncertainCode: 'DECISION_UNAVAILABLE',
+    }),
+    adjustStock: Object.freeze({
+        rpc: 'adjust_inventory_stock',
+        operationKey: 'operationId',
+        expectedVersion: 'expectedUpdatedAt',
+        recovery: 'retry_same_payload',
+        uncertainCode: 'ADJUST_UNCERTAIN',
+    }),
+    createItem: Object.freeze({
+        rpc: 'create_inventory_item',
+        operationKey: null,
+        expectedVersion: null,
+        recovery: 'lookup_item_code',
+        uncertainCode: 'CREATE_FAILED',
+    }),
+    setStaffDuty: Object.freeze({
+        rpc: 'set_staff_duty',
+        operationKey: null,
+        expectedVersion: null,
+        recovery: 'retry_same_desired_state',
+        uncertainCode: 'DUTY_UNAVAILABLE',
+    }),
+});
+
+module.exports = { mutationContracts };

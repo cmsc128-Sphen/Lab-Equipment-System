@@ -1,0 +1,35 @@
+const express = require('express');
+
+const { createAuthenticationMiddleware, requireRoles } = require('../auth');
+
+const { listStudentBookings, getStudentSummary, listStudentHistory, getStudentBooking, listStaffBookings, getStaffBooking } = require('./queries');
+
+const { submitBooking, reviewBooking } = require('./commands');
+
+function createBookingsRouter(authenticate = createAuthenticationMiddleware()) {
+    const router = express.Router();
+
+    router.use('/admin/bookings', authenticate, requireRoles('admin', 'lab_aid'));
+
+    router.use('/bookings', authenticate, requireRoles('student'));
+
+    router.post('/bookings', submitBooking);
+
+    router.get('/bookings', listStudentBookings);
+
+    router.get('/bookings/summary', getStudentSummary);
+
+    router.get('/bookings/history', listStudentHistory);
+
+    router.get('/bookings/:id', getStudentBooking);
+
+    router.get('/admin/bookings', listStaffBookings);
+
+    router.get('/admin/bookings/:id', getStaffBooking);
+
+    router.post('/admin/bookings/:id/decision', reviewBooking);
+
+    return router;
+}
+
+module.exports = { createBookingsRouter };
