@@ -1,0 +1,134 @@
+import test from 'node:test'
+
+import assert from 'node:assert/strict'
+
+import { createAdminInventoryClient } from './adminInventory.js'
+
+import { readAdjustmentDraft, saveAdjustmentDraft, clearAdjustmentDraft } from './inventoryAdjustmentDraft.js'
+
+function item(id) {
+    return { id, name: id, unit: 'pcs', quantityScale: 100, stock: { available: 500, reserved: 100, checkedOut: 100, unusable: 100 } }
+}
+
+test('new item creation sends scaled quantities and saved settings with the staff token', async () => {
+    let sent
+
+    const client = createAdminInventoryClient({ getAccessToken: async () => 'staff', useMock: false,
+        fetchImpl: async (url, options) => {
+            sent = { url, options, body: JSON.parse(options.body) }
+
+            return Response.json({ ok: true, item: { id: 'new-item', code: 'BEAKER', name: 'Beaker' } }, { status: 201 })
+        },
+    })
+
+    // The service forwards hundredths without scaling them a second time.
+    await client.createItem({ code: 'BEAKER', name: 'Beaker', type: 'equipment', categoryId: 'glassware',
+        unit: 'pcs', returnPolicy: 'reusable', initialStock: 600, lowStockThreshold: 500 })
+
+    assert.equal(sent.options.headers.Authorization, 'Bearer staff')
+
+    assert.equal(sent.body.initialStock, 600)
+
+    assert.equal(sent.body.lowStockThreshold, 500)
+
+    assert.equal(sent.body.returnPolicy, 'reusable')
+})
+
+test('an empty or mismatched creation response is not treated as a saved item', async () => {
+    // A proxy or incomplete upstream response must keep the form open for recovery.
+    for (const body of [{}, { ok: true, item: { id: 'other', code: 'OTHER', name: 'Other' } }]) {
+        const client = createAdminInventoryClient({ getAccessToken: async () => 'staff', useMock: false,
+            fetchImpl: async () => Response.json(body),
+        })
+
+        await assert.rejects(client.createItem({ code: 'BEAKER', name: 'Beaker' }), /Unable to confirm creation/)
+    }
+})
+
+test('staff catalogue fetches later pages before returning searchable items', async () => {
+    const calls = []
+
+    const client = createAdminInventoryClient({ getAccessToken: async () => 'staff', useMock: false,
+        fetchImpl: async (url) => {
+            calls.push(url)
+
+            const page = Number(new URL(url, 'http://localhost').searchParams.get('page'))
+
+            return Response.json({ items: page === 1 ? Array.from({ length: 200 }, (_, index) => item(`item-${index}`)) : [item('last-item')],
+                total: 201, page, limit: 200, truncated: page === 1 })
+        },
+    })
+
+    const result = await client.load()
+
+    assert.equal(result.items.length, 201)
+
+    assert.equal(result.items[200].id, 'last-item')
+
+    assert.equal(result.truncated, false)
+
+    assert.equal(calls.length, 2)
+})
+
+test('duplicate or changing catalogue pages fail instead of returning partial search results', async () => {
+    for (const secondPage of [
+        { items: [item('first')], total: 2, page: 2, limit: 200, truncated: false },
+        { items: [item('second')], total: 3, page: 2, limit: 200, truncated: false },
+        { items: [], total: 2, page: 2, limit: 200, truncated: false },
+    ]) {
+        let page = 0
+
+        const client = createAdminInventoryClient({ getAccessToken: async () => 'staff', useMock: false,
+            fetchImpl: async () => Response.json(++page === 1
+                ? { items: [item('first')], total: 2, page: 1, limit: 200, truncated: true } : secondPage),
+        })
+
+        await assert.rejects(client.load(), /changed|completely/)
+    }
+})
+
+test('a response-lost adjustment retries the same operation and original payload', async () => {
+    const calls = []
+
+    const draft = { id: 'item', operationId: 'operation', adjustmentType: 'add', quantity: 100,
+        expectedUpdatedAt: '2026-11-30T00:00:00Z', reason: 'Test restock' }
+
+    const client = createAdminInventoryClient({ getAccessToken: async () => 'staff', useMock: false,
+        fetchImpl: async (_url, options) => {
+            calls.push(JSON.parse(options.body))
+
+            if (calls.length === 1) throw new Error('Lost response')
+
+            return Response.json({ ok: true, result: { itemId: 'item', updatedAt: '2026-11-30T00:01:00Z', replayed: true } })
+        },
+    })
+
+    await assert.rejects(client.adjustStock(draft), { code: 'ADJUST_UNCERTAIN' })
+
+    await client.adjustStock(draft)
+
+    assert.deepEqual(calls[0], calls[1])
+
+    assert.equal(calls[1].operationId, draft.operationId)
+})
+
+test('pending adjustment intent survives reopening and stays scoped to its account and item', () => {
+    const data = new Map()
+
+    const storage = { getItem: (key) => data.get(key), setItem: (key, value) => data.set(key, value), removeItem: (key) => data.delete(key) }
+
+    const draft = { id: 'item', operationId: 'operation', adjustmentType: 'remove', quantity: 100,
+        expectedUpdatedAt: '2026-11-30T00:00:00Z', reason: 'Test removal' }
+
+    saveAdjustmentDraft('staff-a', draft, storage)
+
+    assert.deepEqual(readAdjustmentDraft('staff-a', 'item', storage), draft)
+
+    assert.equal(readAdjustmentDraft('staff-b', 'item', storage), null)
+
+    assert.equal(readAdjustmentDraft('staff-a', 'other-item', storage), null)
+
+    clearAdjustmentDraft('staff-a', 'item', storage)
+
+    assert.equal(readAdjustmentDraft('staff-a', 'item', storage), null)
+})

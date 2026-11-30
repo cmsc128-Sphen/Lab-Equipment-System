@@ -5,7 +5,7 @@ const { createAuthenticationMiddleware, requireRoles } = require('./auth');
 const inventoryColumns = [
     'id', 'code', 'name', 'name_lower', 'specification', 'type', 'category_id',
     'unit', 'quantity_scale', 'total', 'available', 'reserved', 'checked_out',
-    'unusable', 'status', 'location', 'tags', 'chemical', 'is_active', 'created_at', 'updated_at',
+    'unusable', 'status', 'low_stock_threshold', 'return_policy', 'location', 'tags', 'chemical', 'is_active', 'created_at', 'updated_at',
     'category:categories!items_category_id_type_fkey!inner(name,is_active)',
 ].join(',');
 
@@ -39,6 +39,8 @@ function toInventoryItem(row) {
         quantityScale: row.quantity_scale,
         stock,
         status: row.status,
+        lowStockThreshold: row.low_stock_threshold,
+        returnPolicy: row.return_policy,
         location: row.location,
         tags: row.tags,
         chemical: row.chemical,
@@ -174,15 +176,22 @@ function createInventoryRouter(authenticate = createAuthenticationMiddleware()) 
 
     router.post('/admin/inventory/:id/adjust', authenticate, requireRoles('lab_aid', 'admin'), async (request, response) => {
         const { id } = request.params;
-        const { adjustmentType, quantity, expectedUpdatedAt, reason } = request.body ?? {};
+        const { adjustmentType, quantity, expectedUpdatedAt, reason, operationId } = request.body ?? {};
 
-        if (!['add', 'remove'].includes(adjustmentType)
+        const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+        if (!uuid.test(id) || typeof operationId !== 'string' || !uuid.test(operationId)
+            || typeof expectedUpdatedAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T/.test(expectedUpdatedAt)
+            || !Number.isFinite(Date.parse(expectedUpdatedAt)) || !['add', 'remove'].includes(adjustmentType)
             || !Number.isSafeInteger(quantity) || quantity <= 0
             || typeof reason !== 'string' || reason.trim().length < 3 || reason.length > 2000) {
             return response.status(400).json({
                 error: { code: 'INVALID_ADJUSTMENT', message: 'Provide a valid adjustment type, positive quantity, and reason.' },
             });
         }
+
+        // INFO before the user-scoped RPC; no free-form reason or identity is logged.
+        console.log(`[INFO] admin_inventory.adjust_started action=${adjustmentType}`);
 
         try {
             const { data, error } = await request.auth.supabase.rpc('adjust_inventory_stock', {
@@ -191,7 +200,8 @@ function createInventoryRouter(authenticate = createAuthenticationMiddleware()) 
                 p_quantity: quantity,
                 p_expected_updated_at: expectedUpdatedAt ?? null,
                 p_reason: reason.trim(),
-            });
+                p_operation_id: operationId,
+            }).abortSignal(AbortSignal.timeout(15000));
 
             if (error) {
                 const message = error.message ?? '';
@@ -207,13 +217,27 @@ function createInventoryRouter(authenticate = createAuthenticationMiddleware()) 
                     });
                 }
 
-                if (message.startsWith('EXCESSIVE_REMOVAL:')) {
+                if (message === 'EXCESSIVE_REMOVAL' || message.startsWith('EXCESSIVE_REMOVAL:')) {
                     return response.status(400).json({
                         error: {
                             code: 'EXCESSIVE_REMOVAL',
                             message: 'Cannot remove more than available stock.',
                         },
                     });
+                }
+
+                const knownErrors = {
+                    STOCK_FORBIDDEN: [403, 'Your account cannot adjust inventory.'],
+                    STOCK_NOT_FOUND: [404, 'This inventory item no longer exists.'],
+                    STOCK_INACTIVE: [409, 'This item is retired. Refresh inventory before making changes.'],
+                    STOCK_INVALID: [400, 'Check the adjustment quantity, reason and saved version.'],
+                    OPERATION_ID_REUSED: [409, 'This operation key belongs to another change. Reconcile it before continuing.'],
+                };
+
+                if (knownErrors[message]) {
+                    const [status, description] = knownErrors[message];
+
+                    return response.status(status).json({ error: { code: message, message: description } });
                 }
 
                 if (message.includes('WHOLE_PIECES_ONLY')) {
@@ -228,11 +252,20 @@ function createInventoryRouter(authenticate = createAuthenticationMiddleware()) 
                 throw error;
             }
 
+            if (data?.itemId !== id || typeof data.updatedAt !== 'string' || typeof data.replayed !== 'boolean') {
+                throw new Error('Adjustment result unavailable');
+            }
+
+            // INFO after durable confirmation; replayed distinguishes a recovered response from a new movement.
+            console.log(`[INFO] admin_inventory.adjust_completed replayed=${data.replayed}`);
+
             return response.json({ ok: true, result: data });
-        } catch (err) {
-            console.error('[ERROR] admin_inventory.adjust_failed', err?.message ?? err);
-            return response.status(500).json({
-                error: { code: 'ADJUST_FAILED', message: 'Unable to adjust stock. Please try again.' },
+        } catch {
+            // ERROR for an unknown outcome; retry only the same persisted operation key.
+            console.error('[ERROR] admin_inventory.adjust_failed nextAction=retry_same_operation');
+
+            return response.status(503).json({
+                error: { code: 'ADJUST_UNCERTAIN', message: 'Unable to confirm the adjustment. Retry this same change safely.' },
             });
         }
     });
@@ -305,7 +338,7 @@ function createInventoryRouter(authenticate = createAuthenticationMiddleware()) 
             });
         }
 
-        if (typeof categoryId !== 'string' || !categoryId.trim()) {
+        if (typeof categoryId !== 'string' || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(categoryId.trim()) || categoryId.trim().length > 100) {
             return response.status(400).json({
                 error: { code: 'INVALID_CATEGORY', message: 'Category is required.' },
             });
@@ -347,6 +380,23 @@ function createInventoryRouter(authenticate = createAuthenticationMiddleware()) 
             });
         }
 
+        if (unit === 'pcs' && lowStockThreshold % 100 !== 0) {
+            return response.status(400).json({
+                error: { code: 'WHOLE_PIECES_ONLY', message: 'Use whole pieces for the low-stock threshold.' },
+            });
+        }
+
+        if (typeof location !== 'string' || trimmedLocation.length > 200
+            || typeof specification !== 'string' || trimmedSpec.length > 1000
+            || typeof reason !== 'string' || trimmedReason.length > 2000) {
+            return response.status(400).json({
+                error: { code: 'INVALID_DETAILS', message: 'Check the location, specification, and stock reason lengths.' },
+            });
+        }
+
+        // INFO when a validated create attempt reaches the database; no user content is logged.
+        console.log('[INFO] admin_inventory.create_started');
+
         try {
             const { data, error } = await request.auth.supabase.rpc('create_inventory_item', {
                 p_code: trimmedCode,
@@ -360,10 +410,22 @@ function createInventoryRouter(authenticate = createAuthenticationMiddleware()) 
                 p_initial_stock: initialStock,
                 p_low_stock_threshold: lowStockThreshold,
                 p_reason: trimmedReason || 'Initial inventory entry',
-            });
+            }).abortSignal(AbortSignal.timeout(15000));
 
             if (error) {
                 const message = error.message ?? '';
+
+                if (message === 'ITEM_CREATE_FORBIDDEN') {
+                    return response.status(403).json({
+                        error: { code: 'FORBIDDEN', message: 'Your account cannot create inventory items.' },
+                    });
+                }
+
+                if (message === 'ITEM_CREATE_INVALID' || error.code === '23514') {
+                    return response.status(400).json({
+                        error: { code: 'INVALID_ITEM', message: 'Check the item details and quantities.' },
+                    });
+                }
                 if (message.includes('DUPLICATE_CODE') || error.code === '23505') {
                     return response.status(409).json({
                         error: { code: 'DUPLICATE_CODE', message: `Item code "${trimmedCode}" already exists.` },
@@ -377,11 +439,20 @@ function createInventoryRouter(authenticate = createAuthenticationMiddleware()) 
                 throw error;
             }
 
+            if (!data?.id || data.code !== trimmedCode || data.name !== trimmedName) {
+                throw new Error('Creation result unavailable');
+            }
+
+            // INFO only after the database confirms the item and initial stock transaction.
+            console.log('[INFO] admin_inventory.create_completed');
+
             return response.status(201).json({ ok: true, item: data });
-        } catch (err) {
-            console.error('[ERROR] admin_inventory.create_failed', err?.message ?? err);
-            return response.status(500).json({
-                error: { code: 'CREATE_FAILED', message: 'Unable to create inventory item. Please try again.' },
+        } catch {
+            // ERROR for an unconfirmed outcome; details may contain private database content.
+            console.error('[ERROR] admin_inventory.create_failed nextAction=check_item_code_before_retry');
+
+            return response.status(503).json({
+                error: { code: 'CREATE_FAILED', message: 'Unable to confirm creation. Check whether this item code exists before trying again.' },
             });
         }
     });

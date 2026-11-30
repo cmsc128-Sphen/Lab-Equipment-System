@@ -2,6 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { getIdToken } from '../auth/getIdToken.js'
 
+import { useAuth } from '../auth/AuthContext.js'
+
+import { clearAdjustmentDraft, readAdjustmentDraft, saveAdjustmentDraft } from '../services/inventoryAdjustmentDraft.js'
+
 import { createAdminInventoryClient } from '../services/adminInventory.js'
 
 import { getInventoryState } from '../student/inventory/inventoryState.js'
@@ -93,18 +97,35 @@ function ItemDetail({ item, onClose }) {
 }
 
 function AdjustStockModal({ item, onClose, onSuccess }) {
+  const { profile } = useAuth()
+
+  const [saved] = useState(() => {
+    try {
+      return { draft: readAdjustmentDraft(profile.id, item.id), error: '' }
+    } catch {
+      return { draft: null, error: 'Saved adjustment could not be read. Reconcile its outcome before making another change.' }
+    }
+  })
+
+  const intent = useRef(saved.draft)
+
+  const inFlight = useRef(false)
+
+  const [uncertain, setUncertain] = useState(Boolean(saved.draft))
+
   const [liveItem, setLiveItem] = useState(item)
-  const [adjustmentType, setAdjustmentType] = useState('add')
-  const [quantityInput, setQuantityInput] = useState('')
-  const [reason, setReason] = useState('')
-  const [step, setStep] = useState('edit') // 'edit' | 'review' | 'conflict'
+  const [adjustmentType, setAdjustmentType] = useState(saved.draft?.adjustmentType ?? 'add')
+  const [quantityInput, setQuantityInput] = useState(saved.draft ? String(saved.draft.quantity / item.quantityScale) : '')
+  const [reason, setReason] = useState(saved.draft?.reason ?? '')
+  const [step, setStep] = useState(saved.draft ? 'review' : 'edit') // 'edit' | 'review' | 'conflict'
   const [submitting, setSubmitting] = useState(false)
-  const [submitError, setSubmitError] = useState('')
+  const [submitError, setSubmitError] = useState(saved.error)
 
   const show = (amount) => formatQuantity(amount, liveItem.quantityScale, liveItem.unit)
   const parsedQty = Number(quantityInput)
   const isWholePcs = liveItem.unit !== 'pcs' || Number.isInteger(parsedQty)
-  const validNumber = quantityInput.trim() !== '' && Number.isFinite(parsedQty) && parsedQty > 0 && isWholePcs
+  const validNumber = /^(?:\d+)(?:\.\d{1,2})?$/.test(quantityInput.trim()) && Number.isFinite(parsedQty)
+    && parsedQty > 0 && isWholePcs && Number.isSafeInteger(Math.round(parsedQty * liveItem.quantityScale))
   const scaledQty = validNumber ? Math.round(parsedQty * liveItem.quantityScale) : 0
 
   const { available, reserved, checkedOut, unusable } = liveItem.stock
@@ -112,28 +133,54 @@ function AdjustStockModal({ item, onClose, onSuccess }) {
 
   const excessiveRemoval = adjustmentType === 'remove' && validNumber && scaledQty > available
   const validReason = reason.trim().length >= 3
-  const canReview = validNumber && !excessiveRemoval && validReason
+  const canReview = validNumber && !excessiveRemoval && validReason && !saved.error
 
   const signedDelta = adjustmentType === 'add' ? scaledQty : -scaledQty
   const afterAvailable = available + signedDelta
   const afterTotal = total + signedDelta
 
   async function handleConfirm() {
-    if (submitting || !canReview) return
+    if (inFlight.current || saved.error || (!canReview && !uncertain)) return
+
+    inFlight.current = true
+
     setSubmitting(true)
     setSubmitError('')
 
     try {
-      await inventoryClient.adjustStock({
+      intent.current ??= {
         id: liveItem.id,
         adjustmentType,
         quantity: scaledQty,
         expectedUpdatedAt: liveItem.updatedAt,
         reason: reason.trim(),
-      })
+        operationId: crypto.randomUUID(),
+      }
+
+      // Persist the original key and payload before sending; retries survive closing the modal/tab.
+      saveAdjustmentDraft(profile.id, intent.current)
+
+      await inventoryClient.adjustStock(intent.current)
+
+      clearAdjustmentDraft(profile.id, liveItem.id)
+
       onSuccess()
     } catch (err) {
       if (err.code === 'STOCK_CONFLICT' && err.currentStock) {
+        intent.current.expectedUpdatedAt = err.currentStock.updatedAt
+
+        try {
+          saveAdjustmentDraft(profile.id, intent.current)
+        } catch {
+          setUncertain(true)
+
+          setSubmitError('Unable to save recovery information. Retry this same operation before making another change.')
+
+          return
+        }
+
+        setUncertain(false)
+
         setLiveItem((prev) => ({
           ...prev,
           stock: {
@@ -146,9 +193,22 @@ function AdjustStockModal({ item, onClose, onSuccess }) {
         }))
         setStep('conflict')
       } else {
+        if (err.status >= 400 && err.status < 500 && err.code !== 'OPERATION_ID_REUSED') {
+          clearAdjustmentDraft(profile.id, liveItem.id)
+
+          intent.current = null
+
+          setUncertain(false)
+        } else {
+          // Keep the original intent locked until an ambiguous response is resolved.
+          setUncertain(true)
+        }
+
         setSubmitError(err.message || 'Unable to adjust stock. Please try again.')
       }
     } finally {
+      inFlight.current = false
+
       setSubmitting(false)
     }
   }
@@ -161,6 +221,8 @@ function AdjustStockModal({ item, onClose, onSuccess }) {
         </h2>
         <p className="ai-modal-item">{liveItem.name}</p>
         <p className="ai-modal-meta">{liveItem.code} · {capitalize(liveItem.type)} · Unit: {liveItem.unit}</p>
+
+        {uncertain && <p className="ai-modal-banner ai-modal-banner-warn" role="status">This change may already be saved. Retry confirmation to check the original operation; it will not adjust stock twice.</p>}
 
         {step === 'conflict' && (
           <div className="ai-modal-banner ai-modal-banner-warn" role="alert">
@@ -260,8 +322,8 @@ function AdjustStockModal({ item, onClose, onSuccess }) {
         )}
 
         <div className="ai-modal-actions">
-          <button className="ai-button" type="button" onClick={step === 'review' ? () => setStep('edit') : onClose} disabled={submitting}>
-            {step === 'review' ? 'Back' : 'Cancel'}
+          <button className="ai-button" type="button" onClick={step === 'review' && !uncertain ? () => { intent.current = null; setStep('edit') } : onClose} disabled={submitting}>
+            {uncertain ? 'Close for now' : step === 'review' ? 'Back' : 'Cancel'}
           </button>
           {step === 'edit' ? (
             <button
@@ -276,7 +338,7 @@ function AdjustStockModal({ item, onClose, onSuccess }) {
             <button
               className="ai-button ai-add"
               type="button"
-              disabled={submitting || excessiveRemoval}
+              disabled={submitting || saved.error || (excessiveRemoval && !uncertain)}
               onClick={handleConfirm}
             >
               {submitting ? 'Saving...' : step === 'conflict' ? 'Confirm updated change' : 'Confirm change'}
@@ -304,6 +366,7 @@ function hasValidPrecision(valueText, isPcs) {
   if (valueText.trim() === '') return false
   const num = Number(valueText)
   if (!Number.isFinite(num) || num < 0) return false
+  if (!Number.isSafeInteger(Math.round(num * 100))) return false
   if (isPcs) return /^\d+$/.test(valueText.trim())
   return /^\d+(\.\d{1,2})?$/.test(valueText.trim())
 }
@@ -331,8 +394,6 @@ function AddItemModal({ onClose, onSuccess }) {
       .then((list) => {
         if (controller.signal.aborted) return
         setCategories(list)
-        const firstMatch = list.find((c) => c.type === 'equipment')
-        if (firstMatch) setCategoryId(firstMatch.id)
       })
       .catch((err) => {
         if (!controller.signal.aborted) setCatError(err.message)
@@ -341,6 +402,11 @@ function AddItemModal({ onClose, onSuccess }) {
   }, [])
 
   const matchingCategories = categories.filter((c) => c.type === type)
+
+  // Resolve against the current type even if the catalogue arrived after a type change.
+  const selectedCategoryId = matchingCategories.some((category) => category.id === categoryId)
+    ? categoryId
+    : matchingCategories[0]?.id ?? ''
 
   function handleTypeChange(nextType) {
     setType(nextType)
@@ -356,7 +422,7 @@ function AddItemModal({ onClose, onSuccess }) {
   const isPcs = unit === 'pcs'
   const validInitialStock = hasValidPrecision(initialStockInput, isPcs)
   const validThreshold = hasValidPrecision(thresholdInput, isPcs)
-  const canSubmit = validCode && validName && Boolean(categoryId) && validInitialStock && validThreshold && !submitting
+  const canSubmit = validCode && validName && Boolean(selectedCategoryId) && validInitialStock && validThreshold && !submitting
 
   async function handleSubmit(e) {
     e.preventDefault()
@@ -370,7 +436,7 @@ function AddItemModal({ onClose, onSuccess }) {
         name: name.trim(),
         specification: specification.trim(),
         type,
-        categoryId,
+        categoryId: selectedCategoryId,
         unit,
         returnPolicy,
         location: location.trim(),
@@ -440,7 +506,7 @@ function AddItemModal({ onClose, onSuccess }) {
 
             <label className="ai-field">
               <span>Category</span>
-              <select value={categoryId} onChange={(e) => setCategoryId(e.target.value)} disabled={submitting || !matchingCategories.length} required>
+              <select value={selectedCategoryId} onChange={(e) => setCategoryId(e.target.value)} disabled={submitting || !matchingCategories.length} required>
                 {matchingCategories.length === 0 && <option value="">No categories for {type}</option>}
                 {matchingCategories.map((c) => (
                   <option key={c.id} value={c.id}>{c.name}</option>

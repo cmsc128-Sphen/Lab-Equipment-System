@@ -57,19 +57,24 @@ export default function PageNavigation() {
             <nav className="page-navigation-links" aria-label="Main navigation">
                 {profile.role === 'student' ? (
                     <>
+                        <NavLink to="/student/home">Home</NavLink>
                         <NavLink to="/inventory/students">Inventory</NavLink>
                         <NavLink to="/student/booking">Booking</NavLink>
+                        <NavLink to="/student/requests">My requests</NavLink>
                     </>
                 ) : (
                     <>
-                        <NavLink to="/inventory/admin" end>Booking review</NavLink>
+                        <NavLink to="/inventory/admin" end>Bookings</NavLink>
                         <NavLink to="/inventory/admin/items">Inventory</NavLink>
+                        <NavLink to="/staff/returns">Returns</NavLink>
+                        <NavLink to="/staff/records">Records</NavLink>
                     </>
                 )}
             </nav>
             {['admin', 'lab_aid'].includes(profile.role) && (
                 <StaffDutyButton key={profile.id} profile={profile} />
             )}
+            {profile.role === 'student' && <span className="page-navigation-role">Student</span>}
             <details
                 className="page-navigation-account"
                 ref={accountDropdown}
@@ -83,7 +88,10 @@ export default function PageNavigation() {
             >
                 <summary>
                     <img src="/images/header/user-round.svg" alt="" />
-                    <span>{profile.first_name} {profile.last_name}</span>
+                    <span className="page-navigation-account-name">
+                        <strong>{profile.first_name} {profile.last_name}</strong>
+                        {profile.role === 'student' && <small>{profile.id_number}</small>}
+                    </span>
                     <img className="page-navigation-chevron" src="/images/header/chevron-down.svg" alt="" />
                 </summary>
                 <div className="page-navigation-account-panel">

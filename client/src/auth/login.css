@@ -130,6 +130,24 @@
     text-underline-offset: 3px;
 }
 
+.login-forgot-password {
+    align-self: flex-end;
+    margin: -12px 0 20px;
+    font-size: 14px;
+}
+
+.login-forgot-password a,
+.register-success a {
+    color: #2d7049;
+    text-underline-offset: 3px;
+}
+
+.auth-password-hint {
+    margin: -16px 0 20px;
+    color: #53635b;
+    font-size: 14px;
+}
+
 .register-main {
     padding-top: 32px;
     padding-bottom: 32px;

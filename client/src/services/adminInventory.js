@@ -2,7 +2,7 @@ import { buildMockAdminItems } from './adminInventoryMock.js'
 
 const USE_MOCK_DATA = import.meta.env?.VITE_USE_MOCK_DATA === 'true'
 
-// PLACEHOLDER CONTRACT: agree the real path and fields with JD before wiring.
+// Staff API contract; quantities remain integer hundredths throughout this adapter.
 //   GET /api/admin/inventory  ->  { items: [ ... ], total, page, limit, truncated }  (staff only, includes retired items)
 //   item: {
 //     id, code, name, type, categoryId, categoryName, unit, quantityScale,
@@ -15,7 +15,7 @@ const defaultEndpoint = '/api/admin/inventory'
 function bucket(raw, value, label) {
   const amount = Number(value ?? 0)
 
-  if (!Number.isInteger(amount) || amount < 0) {
+  if (!Number.isSafeInteger(amount) || amount < 0) {
     throw new Error(`The inventory API returned an invalid ${label} for ${raw.name ?? raw.id}.`)
   }
 
@@ -65,24 +65,56 @@ export function createAdminInventoryClient({
       const token = await getAccessToken()
       if (!token) throw new Error('You must be signed in to load inventory.')
 
-      const response = await fetchImpl(endpoint, {
-        headers: { Authorization: `Bearer ${token}` },
-        signal,
-      })
+      const items = []
 
-      if (response.status === 401 || response.status === 403) {
-        throw new Error('You do not have access to staff inventory. Sign in again with a staff account.')
+      const seen = new Set()
+
+      let total = null
+
+      for (let page = 1; page <= 10000; page += 1) {
+        signal?.throwIfAborted()
+
+        const response = await fetchImpl(`${endpoint}?page=${page}&limit=200`, {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: 'no-store',
+          signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15000)]) : AbortSignal.timeout(15000),
+        })
+
+        if (response.status === 401 || response.status === 403) {
+          throw new Error('You do not have access to staff inventory. Sign in again with a staff account.')
+        }
+
+        if (!response.ok) throw new Error(`Failed to load inventory (${response.status}).`)
+
+        const body = await response.json()
+
+        if (!Array.isArray(body.items) || body.items.length > 200 || body.page !== page || body.limit !== 200
+          || !Number.isSafeInteger(body.total) || body.total < 0 || body.total > 2000000
+          || typeof body.truncated !== 'boolean' || (total !== null && total !== body.total)) {
+          throw new Error('Inventory changed or could not be loaded completely. Refresh inventory.')
+        }
+
+        total = body.total
+
+        for (const raw of body.items) {
+          const item = normalizeAdminItem(raw)
+
+          if (seen.has(item.id)) throw new Error('Inventory changed while loading. Refresh inventory.')
+
+          seen.add(item.id)
+
+          items.push(item)
+        }
+
+        if (!body.truncated && items.length === total) return { items, truncated: false }
+
+        if (!body.items.length || !body.truncated || items.length >= total) break
       }
 
-      if (!response.ok) throw new Error(`Failed to load inventory (${response.status}).`)
-
-      const body = await response.json()
-      if (!Array.isArray(body.items)) throw new Error('The inventory API returned an invalid response.')
-
-      return { items: body.items.map(normalizeAdminItem), truncated: body.truncated === true }
+      throw new Error('Inventory could not be loaded completely. Refresh inventory.')
     },
 
-    async adjustStock({ id, adjustmentType, quantity, expectedUpdatedAt, reason, signal } = {}) {
+    async adjustStock({ id, adjustmentType, quantity, expectedUpdatedAt, reason, operationId, signal } = {}) {
       if (useMock) {
         return {
           ok: true,
@@ -97,15 +129,21 @@ export function createAdminInventoryClient({
       const token = await getAccessToken()
       if (!token) throw new Error('You must be signed in to adjust inventory.')
 
-      const response = await fetchImpl(`${endpoint}/${encodeURIComponent(id)}/adjust`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ adjustmentType, quantity, expectedUpdatedAt, reason }),
-        signal,
-      })
+      let response
+
+      try {
+        response = await fetchImpl(`${endpoint}/${encodeURIComponent(id)}/adjust`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ adjustmentType, quantity, expectedUpdatedAt, reason, operationId }),
+          signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(20000)]) : AbortSignal.timeout(20000),
+        })
+      } catch {
+        throw Object.assign(new Error('The adjustment outcome is unknown. Retry this same change to confirm it safely.'), { code: 'ADJUST_UNCERTAIN' })
+      }
 
       const body = await response.json().catch(() => ({}))
 
@@ -115,6 +153,10 @@ export function createAdminInventoryClient({
         err.status = response.status
         err.currentStock = body?.error?.currentStock ?? null
         throw err
+      }
+
+      if (body?.ok !== true || body.result?.itemId !== id || typeof body.result.updatedAt !== 'string') {
+        throw Object.assign(new Error('The adjustment outcome is unknown. Retry this same change to confirm it safely.'), { code: 'ADJUST_UNCERTAIN' })
       }
 
       return body
@@ -193,6 +235,10 @@ export function createAdminInventoryClient({
         const err = new Error(body?.error?.message ?? `Failed to create item (${response.status}).`)
         err.code = body?.error?.code ?? ''
         throw err
+      }
+
+      if (body?.ok !== true || !body.item?.id || body.item.code !== code || body.item.name !== name) {
+        throw new Error('Unable to confirm creation. Check whether this item code exists before trying again.')
       }
 
       return body

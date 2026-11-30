@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import { getIdToken } from '../auth/getIdToken.js'
 
@@ -8,6 +8,18 @@ import './admin.css'
 
 const statusFilters = Object.values(bookingStatuses).filter((status) => status !== 'Pending')
 
+const statusKeyByLabel = Object.fromEntries(
+  Object.entries(bookingStatuses).map(([key, label]) => [label, key]),
+)
+
+const sortOptions = [
+  { value: 'created_at', label: 'Submitted date', ascLabel: 'Oldest first', descLabel: 'Newest first' },
+  { value: 'borrow_date', label: 'Pickup date', ascLabel: 'Earliest first', descLabel: 'Latest first' },
+  { value: 'return_date', label: 'Expected return date', ascLabel: 'Earliest first', descLabel: 'Latest first' },
+]
+
+const PAGE_LIMIT = 20
+
 const bookingClient = createAdminBookingClient({ getAccessToken: getIdToken })
 
 function BookingStatus({ status }) {
@@ -16,79 +28,154 @@ function BookingStatus({ status }) {
 }
 
 function AdminDashboard() {
-  const [bookings, setBookings] = useState([])
+  const [listResult, setListResult] = useState(null)
+
+  const [detailResult, setDetailResult] = useState(null)
+
+  const [page, setPage] = useState(1)
+
   const [selectedId, setSelectedId] = useState(null)
+
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('All')
+  const [sortBy, setSortBy] = useState('created_at')
+  const [sortDir, setSortDir] = useState('desc')
   const [notice, setNotice] = useState('')
 
-  const [loading, setLoading] = useState(true)
-
   const [saving, setSaving] = useState(false)
-
-  const [loadError, setLoadError] = useState('')
 
   const [needsRefresh, setNeedsRefresh] = useState(false)
 
   const [refreshVersion, setRefreshVersion] = useState(0)
 
+  const statusParam = filter === 'All' ? 'all' : (statusKeyByLabel[filter] || 'all')
+
+  const listKey = JSON.stringify([page, statusParam, query, sortBy, sortDir, refreshVersion])
+
+  const currentList = listResult?.key === listKey ? listResult : null
+
+  const bookings = currentList?.bookings ?? []
+
+  const total = currentList?.total ?? 0
+
+  const loading = currentList === null
+
+  const loadError = currentList?.error ?? ''
+
+  const selectedRow = bookings.find((booking) => booking.id === selectedId)
+
+  const detailId = selectedRow?.id
+
+  // List responses cannot overwrite edits. Refetch details only when their saved version changes or staff refresh.
+  const detailKey = selectedRow ? JSON.stringify([detailId, selectedRow.updatedAt, refreshVersion]) : null
+
+  const currentDetail = detailKey && detailResult?.key === detailKey ? detailResult : null
+
+  const detailLoading = Boolean(selectedRow && !currentDetail)
+
+  const detailError = currentDetail?.error ?? ''
+
+  const selectedBooking = currentDetail?.booking ?? selectedRow
+
+  const decisionBlocked = saving || loading || detailLoading || Boolean(detailError) || needsRefresh || !currentDetail?.booking
+
   useEffect(() => {
     const controller = new AbortController()
 
-    bookingClient.load({ signal: controller.signal })
-      .then((rows) => {
+    bookingClient.load({
+      page,
+      limit: PAGE_LIMIT,
+      status: statusParam,
+      search: query,
+      sortBy,
+      sortDir,
+      signal: controller.signal,
+    })
+      .then((result) => {
         if (controller.signal.aborted) return
 
-        setBookings(rows)
+        const lastPage = Math.max(1, Math.ceil(result.total / PAGE_LIMIT))
 
-        setSelectedId((current) => rows.some((row) => row.id === current) ? current : (rows[0]?.id ?? null))
+        if (page > lastPage) {
+          setPage(lastPage)
 
-        setNeedsRefresh(false)
+          return
+        }
 
-        setLoading(false)
+        setListResult({ ...result, key: listKey, error: '' })
+
+        setSelectedId((current) =>
+          result.bookings.some((row) => row.id === current) ? current : (result.bookings[0]?.id ?? null),
+        )
       })
       .catch((error) => {
         if (controller.signal.aborted) return
 
-        setBookings([])
-
-        setLoadError(error.message)
-
-        setLoading(false)
+        setListResult({ key: listKey, bookings: [], total: 0, error: error.message })
       })
 
     return () => controller.abort()
-  }, [refreshVersion])
+  }, [page, statusParam, query, sortBy, sortDir, listKey])
+
+  useEffect(() => {
+    if (!detailKey || detailResult?.key === detailKey) {
+      return
+    }
+
+    const controller = new AbortController()
+
+    bookingClient.loadDetail(detailId, { signal: controller.signal })
+      .then((detail) => {
+        if (controller.signal.aborted) return
+
+        setDetailResult({ key: detailKey, booking: detail, error: '' })
+
+        setNeedsRefresh(false)
+      })
+      .catch((error) => {
+        if (controller.signal.aborted) return
+
+        setDetailResult({ key: detailKey, booking: null, error: error.message })
+      })
+
+    return () => controller.abort()
+  }, [detailId, detailKey, detailResult?.key])
 
   function refreshBookings() {
-    setLoading(true)
-
-    setLoadError('')
-
     setRefreshVersion((version) => version + 1)
   }
 
-  const selectedBooking = bookings.find((booking) => booking.id === selectedId)
-  const pendingCount = bookings.filter((booking) => booking.status === 'Pending').length
-  const visibleBookings = useMemo(() => {
-    const normalizedQuery = query.trim().toLowerCase()
+  function updateFilter(nextFilter) {
+    setFilter(nextFilter)
+    setPage(1)
+  }
 
-    return bookings.filter((booking) => {
-      const matchesFilter = filter === 'All' || booking.status === filter
-      const matchesQuery =
-        !normalizedQuery ||
-        [booking.studentName, booking.studentNumber, booking.requestNumber].some((value) =>
-          value.toLowerCase().includes(normalizedQuery),
-        )
+  function updateQuery(nextQuery) {
+    setQuery(nextQuery)
+    setPage(1)
+  }
 
-      return matchesFilter && matchesQuery
-    })
-  }, [bookings, filter, query])
+  function updateSort(nextSortBy, nextSortDir = sortDir) {
+    setSortBy(nextSortBy)
+    setSortDir(nextSortDir)
+    setPage(1)
+  }
+
+  const visibleBookings = bookings
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_LIMIT))
+  const activeSortOption = sortOptions.find((option) => option.value === sortBy) || sortOptions[0]
+  const rangeStart = total === 0 ? 0 : (page - 1) * PAGE_LIMIT + 1
+  const rangeEnd = Math.min(total, (page - 1) * PAGE_LIMIT + visibleBookings.length)
 
   function updateSelectedBooking(updater) {
-    setBookings((current) =>
-      current.map((booking) => (booking.id === selectedId ? updater(booking) : booking)),
-    )
+    setDetailResult((current) => {
+      if (current?.key !== detailKey || !current.booking) {
+        return current
+      }
+
+      return { ...current, booking: updater(current.booking) }
+    })
+
     setNotice('')
   }
 
@@ -109,7 +196,7 @@ function AdminDashboard() {
   }
 
   async function saveDecision(action) {
-    if (saving || loading || needsRefresh || !selectedBooking) return
+    if (decisionBlocked || !selectedBooking) return
 
     if (action === 'approved' && !selectedBooking.items.some((item) => item.allocated > 0)) {
       setNotice('Allocate at least one available item before approving this request.')
@@ -174,7 +261,7 @@ function AdminDashboard() {
           <aside aria-label="Student bookings" className="booking-list-panel">
             <div className="list-panel-heading">
               <h2>Student bookings</h2>
-              <span>{visibleBookings.length} requests</span>
+              <span>{loading ? 'Loading…' : `${total} matching requests`}</span>
             </div>
 
             <label className="search-field">
@@ -183,7 +270,7 @@ function AdminDashboard() {
                 <path d="m13 13 4 4" />
               </svg>
               <input
-                onChange={(event) => setQuery(event.target.value)}
+                onChange={(event) => updateQuery(event.target.value)}
                 placeholder="Search name, student no., or request ID"
                 type="search"
                 value={query}
@@ -196,10 +283,10 @@ function AdminDashboard() {
                   aria-pressed={filter === option}
                   className={filter === option ? 'filter-chip active' : 'filter-chip'}
                   key={option}
-                  onClick={() => setFilter(option)}
+                  onClick={() => updateFilter(option)}
                   type="button"
                 >
-                  {option === 'All' ? `All · ${bookings.length}` : `Pending · ${pendingCount}`}
+                  {option}
                 </button>
               ))}
               <label className="status-filter">
@@ -207,13 +294,36 @@ function AdminDashboard() {
                 <select
                   aria-label="Filter by status"
                   className={statusFilters.includes(filter) ? 'active' : undefined}
-                  onChange={(event) => setFilter(event.target.value || 'All')}
+                  onChange={(event) => updateFilter(event.target.value || 'All')}
                   value={statusFilters.includes(filter) ? filter : ''}
                 >
                   <option value="">Status</option>
                   {statusFilters.map((status) => <option key={status} value={status}>{status}</option>)}
                 </select>
               </label>
+            </div>
+
+            <div className="sort-controls" aria-label="Sort bookings">
+              <label className="sort-field">
+                <span>Sort by:</span>
+                <select
+                  aria-label="Sort by"
+                  onChange={(event) => updateSort(event.target.value)}
+                  value={sortBy}
+                >
+                  {sortOptions.map((option) => (
+                    <option key={option.value} value={option.value}>{option.label}</option>
+                  ))}
+                </select>
+              </label>
+              <button
+                aria-label={`Sort direction: ${sortDir === 'asc' ? activeSortOption.ascLabel : activeSortOption.descLabel}`}
+                className="sort-direction-button"
+                onClick={() => updateSort(sortBy, sortDir === 'asc' ? 'desc' : 'asc')}
+                type="button"
+              >
+                {sortDir === 'asc' ? `↑ ${activeSortOption.ascLabel}` : `↓ ${activeSortOption.descLabel}`}
+              </button>
             </div>
 
             <div className="booking-rows">
@@ -230,19 +340,37 @@ function AdminDashboard() {
                     <strong>{booking.studentName}</strong>
                     <BookingStatus status={booking.status} />
                   </span>
-                  <span className="booking-row-meta">{booking.id} · {booking.items.length} line items</span>
+                  <span className="booking-row-meta">{booking.requestNumber} · {booking.submittedAt}</span>
                   <span className="booking-row-pickup">Pickup: {booking.pickupLabel}</span>
                   {selectedId === booking.id && <span className="selected-indicator">Selected →</span>}
                 </button>
               ))}
               {visibleBookings.length === 0 && (
-                <div className="no-bookings">{loading ? 'Loading bookings...' : loadError ? 'Bookings could not be loaded.' : bookings.length ? 'No bookings match this search.' : 'No bookings have been submitted yet.'}</div>
+                <div className="no-bookings">{loading ? 'Loading bookings...' : loadError ? 'Bookings could not be loaded.' : (query.trim() || filter !== 'All') ? 'No bookings match these filters.' : 'No bookings have been submitted yet.'}</div>
               )}
             </div>
 
             <div className="list-pagination">
-              <span>Showing {visibleBookings.length ? 1 : 0}–{visibleBookings.length} of {visibleBookings.length}</span>
-              <div><button aria-label="Previous page" disabled type="button">‹</button><span>1</span><button aria-label="Next page" disabled type="button">›</button></div>
+              <span>Showing {rangeStart}–{rangeEnd} of {total}</span>
+              <div>
+                <button
+                  aria-label="Previous page"
+                  disabled={loading || page <= 1}
+                  onClick={() => setPage((current) => Math.max(1, current - 1))}
+                  type="button"
+                >
+                  ‹
+                </button>
+                <span>{page} / {totalPages}</span>
+                <button
+                  aria-label="Next page"
+                  disabled={loading || page >= totalPages}
+                  onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
+                  type="button"
+                >
+                  ›
+                </button>
+              </div>
             </div>
           </aside>
 
@@ -272,7 +400,13 @@ function AdminDashboard() {
               <div className="equipment-section">
                 <div className="equipment-section-heading">
                   <h3>Requested equipment &amp; materials</h3>
-                  <span>{selectedBooking.items.length} line items · Current available stock</span>
+                  <span>
+                    {detailLoading
+                      ? 'Loading line items...'
+                      : detailError
+                        ? detailError
+                        : `${selectedBooking.items.length} line items · Current available stock`}
+                  </span>
                 </div>
                 <div className="equipment-table-wrap">
                   <table className="equipment-table">
@@ -290,7 +424,7 @@ function AdminDashboard() {
                       {selectedBooking.items.map((item, index) => {
                         const outOfStock = item.stock === 0
                         const rationed = item.allocated < item.requested && !outOfStock
-                        const editable = selectedBooking.status === 'Pending' && !saving && !loading && !needsRefresh
+                        const editable = selectedBooking.status === 'Pending' && !decisionBlocked
 
                         return (
                           <tr className={outOfStock && selectedBooking.status === 'Pending' ? 'out-of-stock-row' : ''} key={item.id}>
@@ -339,7 +473,7 @@ function AdminDashboard() {
                 <label>
                   <span>Decision notes (required for disapproval)</span>
                   <textarea
-                    disabled={selectedBooking.status !== 'Pending' || saving || loading || needsRefresh}
+                    disabled={selectedBooking.status !== 'Pending' || decisionBlocked}
                     onChange={(event) => updateSelectedBooking((booking) => ({ ...booking, staffNotes: event.target.value }))}
                     placeholder="Add allocation notes or explain why the request is disapproved..."
                     rows="2"
@@ -352,14 +486,14 @@ function AdminDashboard() {
               <footer className="review-footer">
                 <div className="next-step">
                   <div>
-                    <button className="prepare-button" disabled={selectedBooking.status !== 'Approved' || saving || loading || needsRefresh} onClick={() => saveDecision('ready')} type="button"><span aria-hidden="true">⬡</span> Mark ready for pickup</button>
+                    <button className="prepare-button" disabled={selectedBooking.status !== 'Approved' || decisionBlocked} onClick={() => saveDecision('ready')} type="button"><span aria-hidden="true">⬡</span> Mark ready for pickup</button>
                   </div>
                 </div>
                 <div className="decision-actions">
                   <div>
                     <button
                       className="disapprove-button"
-                      disabled={selectedBooking.status !== 'Pending' || saving || loading || needsRefresh}
+                      disabled={selectedBooking.status !== 'Pending' || decisionBlocked}
                       onClick={() => saveDecision('denied')}
                       type="button"
                     >
@@ -367,7 +501,7 @@ function AdminDashboard() {
                     </button>
                     <button
                       className="approve-button"
-                      disabled={selectedBooking.status !== 'Pending' || saving || loading || needsRefresh}
+                      disabled={selectedBooking.status !== 'Pending' || decisionBlocked}
                       onClick={() => saveDecision('approved')}
                       type="button"
                     >

@@ -30,6 +30,8 @@ function fixture(context, options = {}) {
         tags: ['mock'],
         chemical: null,
         location: 'Cabinet A',
+        low_stock_threshold: 500,
+        return_policy: 'reusable',
         category_id: 'demo',
         category: { name: 'Demo category', is_active: item.categoryActive !== false },
         is_active: true,
@@ -153,6 +155,11 @@ test('catalogue preserves display units, joins categories and hides retired reco
         assert.equal(body.items[1].categoryName, 'Demo category');
 
         assert.equal(body.items[1].primaryImage, null);
+
+        // Saved settings must reach the page rather than being replaced with UI defaults.
+        assert.equal(body.items[0].lowStockThreshold, 500);
+
+        assert.equal(body.items[0].returnPolicy, 'reusable');
 
         assert.match(response.headers.get('cache-control'), /no-store/);
 
