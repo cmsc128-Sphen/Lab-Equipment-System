@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { clearInventoryCart, readBookingDraft, readInventoryCart, toInventoryCartItem, writeBookingDraft, writeInventoryCart } from './inventoryCart.js'
+import { clearInventoryCart, clearInventoryCartForReauth, readBookingDraft, readInventoryCart, toInventoryCartItem, writeBookingDraft, writeInventoryCart } from './inventoryCart.js'
 
 function createStorage() {
   const values = new Map()
@@ -128,4 +128,24 @@ test('switching accounts loads only the newly active account cart', () => {
 
   assert.deepEqual(readInventoryCart('student-a', storage), cartA)
   assert.deepEqual(readInventoryCart('student-b', storage), cartB)
+})
+
+test('re-authentication keeps only an unresolved attempt for the same account', () => {
+  const storage = createStorage()
+  const cartA = [{ id: 'item-a', name: 'Item A', category: 'equipment', categoryName: 'Glassware', unit: 'pcs', available: 2, quantity: '1' }]
+  writeInventoryCart('student-a', cartA, storage)
+  writeBookingDraft('student-a', draft, storage)
+  writeInventoryCart('student-b', cartA, storage)
+  writeBookingDraft('student-b', { form, submissionKey: 'key-b', attempt: null }, storage)
+
+  clearInventoryCartForReauth('student-a', storage)
+  clearInventoryCartForReauth('student-b', storage)
+
+  assert.deepEqual(readBookingDraft('student-a', storage), draft)
+  assert.deepEqual(readInventoryCart('student-a', storage), cartA)
+  assert.equal(readBookingDraft('student-b', storage), null)
+  assert.deepEqual(readInventoryCart('student-b', storage), [])
+
+  clearInventoryCart('student-a', storage)
+  assert.equal(readBookingDraft('student-a', storage), null, 'a deliberate logout still clears the attempt')
 })

@@ -368,7 +368,7 @@ function RequestDetail({ requestId }) {
 
     async function signInAgain() {
         try {
-            await signOut()
+            await signOut({ reauthenticate: true })
 
             navigate('/login', { state: { from: `/student/requests/${requestId}` }, replace: true })
         } catch {

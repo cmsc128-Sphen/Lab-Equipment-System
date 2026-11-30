@@ -1,4 +1,4 @@
-import { test, expect, signInAs, inventoryItem } from './fixtures.js'
+import { test, expect, signInAs, inventoryItem, mockInventory } from './fixtures.js'
 
 test('stock response loss survives reload and reuses the original operation without adding twice', async ({ page }) => {
     let available = 600
@@ -139,4 +139,88 @@ test('receipt links survive login, show readiness, recover expired sessions and 
     await expect(page.getByText('Request not found.', { exact: true })).toBeVisible()
 
     await expect(page.getByRole('heading', { name: 'Request REQ-RECEIPT', exact: true })).toHaveCount(0)
+})
+
+async function fillBooking(page) {
+    await page.goto('/student/booking')
+
+    await page.getByRole('button', { name: 'Add item', exact: true }).click()
+
+    await page.getByRole('button', { name: 'Add Test beaker', exact: true }).click()
+
+    await page.getByRole('button', { name: 'Close', exact: true }).click()
+
+    await page.getByLabel('Subject', { exact: true }).fill('Chem 16')
+
+    await page.getByLabel('Purpose', { exact: true }).selectOption('Research')
+
+    const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10)
+
+    await page.getByLabel('Borrowing date', { exact: true }).fill(tomorrow)
+
+    await page.getByLabel('Return date', { exact: true }).fill(tomorrow)
+}
+
+test('a booking is not sent when its retry copy cannot be saved in this browser', async ({ page }) => {
+    await mockInventory(page)
+
+    const attempts = []
+
+    await page.route('**/api/bookings', async (route) => {
+        attempts.push(route.request().postDataJSON())
+        await route.fulfill({ json: { reference: 'REQ-UNEXPECTED', status: 'Pending' } })
+    })
+
+    await signInAs(page)
+
+    // Fail only booking-draft writes, as a full or blocked storage would.
+    await page.addInitScript(() => {
+        const setItem = Storage.prototype.setItem
+        Storage.prototype.setItem = function (key, value) {
+            if (key.startsWith('lab-equipment-booking-draft:')) throw new DOMException('Quota exceeded', 'QuotaExceededError')
+            return setItem.call(this, key, value)
+        }
+    })
+
+    await fillBooking(page)
+
+    await page.getByRole('button', { name: 'Submit request', exact: true }).click()
+
+    await expect(page.getByRole('alert').filter({ hasText: "Your request wasn't sent" })).toBeVisible()
+
+    expect(attempts).toHaveLength(0)
+
+    await expect(page.getByLabel('Subject', { exact: true })).toHaveValue('Chem 16')
+})
+
+test('an expired session while checking an unresolved booking offers sign-in from the recovery panel', async ({ page }) => {
+    await mockInventory(page)
+
+    const attempts = []
+
+    await page.route('**/api/bookings', async (route) => {
+        attempts.push(route.request().postDataJSON())
+
+        if (attempts.length === 1) await route.abort('connectionreset')
+        else await route.fulfill({ status: 401, json: { error: { code: 'UNAUTHENTICATED', message: 'Sign in again.' } } })
+    })
+
+    await signInAs(page)
+
+    await fillBooking(page)
+
+    await page.getByRole('button', { name: 'Submit request', exact: true }).click()
+
+    await page.getByRole('button', { name: 'Check request status', exact: true }).click()
+
+    const recovery = page.getByRole('alert').filter({ hasText: "We couldn't confirm your last request" })
+
+    await expect(recovery.getByRole('button', { name: 'Sign in again', exact: true })).toBeVisible()
+
+    // The unresolved attempt stays locked; it is never replaced by an edited request.
+    await expect(page.getByLabel('Subject', { exact: true })).toBeDisabled()
+
+    expect(attempts).toHaveLength(2)
+
+    expect(attempts[1]).toEqual(attempts[0])
 })

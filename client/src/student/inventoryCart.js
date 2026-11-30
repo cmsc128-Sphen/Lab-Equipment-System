@@ -78,6 +78,18 @@ export function clearInventoryCart(userId, storage = globalThis.localStorage) {
   clearBookingDraft(userId, cartStorage)
 }
 
+// Re-authentication keeps a draft whose last submit is unresolved, so the same account can still recover it.
+export function clearInventoryCartForReauth(userId, storage = globalThis.localStorage) {
+  let draft = null
+  try {
+    draft = readBookingDraft(userId, storage)
+  } catch {
+    // An unreadable draft cannot be recovered; clear it with the cart.
+  }
+  if (!draft?.attempt) return clearInventoryCart(userId, storage)
+  getRemovableStorage(storage).removeItem(STORAGE_KEY)
+}
+
 export function readBookingDraft(userId, storage = globalThis.localStorage) {
   const key = storageKey(userId, DRAFT_KEY)
   const saved = storage.getItem(key)

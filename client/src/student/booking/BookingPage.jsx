@@ -137,8 +137,13 @@ export default function BookingPage({ initialItems = [], inventory = [], invento
       if (!submitRequest) throw new Error('Booking submission is not connected yet. Your entries are still here.')
       const payload = attempt ?? bookingPayload(form, items, submissionKey.current)
       if (!attempt && onFormChange) {
+        // Without a saved copy, a lost response could not be recovered after closing the tab, so nothing is sent.
+        if (onFormChange(form, submissionKey.current, payload) === false) {
+          const error = new Error("Your request wasn't sent because this browser couldn't save a copy of it. Allow this site to store data (or leave private browsing), then submit again.")
+          error.code = 'BOOKING_DRAFT_UNSAVED'
+          throw error
+        }
         setAttempt(payload)
-        onFormChange(form, submissionKey.current, payload)
       }
       const result = await submitRequest(payload)
       if (!result?.reference || typeof result.status !== 'string' || !result.status) throw new Error('The server did not confirm a saved request. Check with the lab before retrying.')
@@ -225,6 +230,7 @@ export default function BookingPage({ initialItems = [], inventory = [], invento
         <strong>We couldn't confirm your last request</strong>
         <p>It may already be saved. Check its status to get your reference number. Your details are locked so the same request is checked, not a changed one.</p>
         {failure && <p>{failure}</p>}
+        {failureCode === 'SESSION_EXPIRED' && onSignIn && <p><button type="button" className="text-button" disabled={Boolean(submitting)} onClick={onSignIn}>Sign in again</button></p>}
         <button type="button" className="text-button danger" disabled={Boolean(submitting)} onClick={discardDraft}>Discard draft</button>
       </div>}
       <form ref={bookingForm} onSubmit={submit} noValidate aria-busy={Boolean(submitting)}>
