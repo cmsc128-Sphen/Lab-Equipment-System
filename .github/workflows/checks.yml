@@ -1,0 +1,52 @@
+name: Project checks
+
+on:
+  pull_request:
+    branches: [main, main2]
+  push:
+    branches: [main, main2]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            client/package-lock.json
+            server/package-lock.json
+      - name: Install test tools
+        run: npm ci
+      - name: Install frontend
+        run: npm ci --prefix client
+      - name: Install backend
+        run: npm ci --prefix server
+      - name: Install test browser
+        run: npx playwright install --with-deps chromium
+      - name: Run the same checks as local development
+        run: npm run check
+        env:
+          EMAIL_WORKER_ENABLED: 'false'
+      - name: Save browser failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-failure-diagnostics
+          path: |
+            playwright-report/
+            test-results/
+          if-no-files-found: ignore
+          retention-days: 7

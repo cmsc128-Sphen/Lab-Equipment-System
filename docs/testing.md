@@ -1,0 +1,71 @@
+# Project checks
+
+Run checks from the repository root. Node.js 22.12 or newer is required.
+
+```bash
+npm ci
+npm ci --prefix client
+npm ci --prefix server
+npx playwright install chromium
+npm run check
+```
+
+On Windows, use `npm.cmd` or `npx.cmd` if PowerShell blocks the `.ps1` launchers.
+For an already installed Edge browser, PowerShell can use
+`$env:PLAYWRIGHT_CHANNEL = 'msedge'` before running the browser checks. CI always
+installs Playwright Chromium; no developer-specific runtime paths are needed.
+
+## Commands
+
+| Command | Coverage |
+| --- | --- |
+| `npm test` | Client helper/service tests, Express API tests, and isolated database contracts |
+| `npm run test:client` | Discovers every `client/src/**/*.test.js` file; also available as `npm test` inside `client/` |
+| `npm run test:server` | Existing backend tests, including permissions, booking decisions, stock and mocked email delivery |
+| `npm run test:db` | Creates an in-memory Postgres database, applies the foundation and every migration, and runs all nine SQL test files |
+| `npm run test:browser` | Runs React pages and routing in a real browser with controlled Auth/API responses |
+| `npm run check` | Runs all tests, frontend lint, production build, and browser checks; stops at the first failed stage |
+
+These checks do not need `.env` files, a Supabase project, an SMTP password, Docker,
+or a live backend. Do not configure real credentials for CI. Browser traffic to
+external hosts is blocked, and the test server has no API proxy. Database fixtures
+exist only in the disposable in-memory database. Email tests use mocked transports.
+
+## Browser coverage
+
+- Student/staff route separation and staff inventory aliases.
+- Invalid reset callbacks, refresh, and visible sign-out retry failures.
+- Item creation while categories load, hundredth scaling, and saved thresholds.
+- Staff sorting preserves allocation edits and does not bypass conflict recovery.
+- Booking response loss, same-tab reload, and confirmation after staff already reviewed it.
+- Stock response loss, reload, persistent operation IDs, and clearing a confirmed draft.
+- Receipt links through login, approval versus readiness, expired sessions, and account changes.
+
+The browser harness renders the real `AppRoutes` and pages under StrictMode.
+It supplies a controlled AuthContext and Supabase client; it does not verify
+AuthProvider's full lifecycle or real Supabase email-link processing. API tests
+exercise the actual Express routers separately. Database tests execute real SQL
+against PGlite with a minimal replacement for Supabase's managed Auth tables.
+This is layered regression coverage, not a live end-to-end deployment test.
+
+## Adding a regression
+
+Add helper/service tests beside the relevant client module and API tests under
+`server/test/`. Add database assertions under `database/tests/`; files are
+discovered automatically and should end with rollback. Add page interactions as
+`tests/browser/*.spec.js`, using the shared fixture to block external traffic.
+Prefer a concrete user outcome over assertions about internal helper calls.
+
+When changing schema, add a migration. The database suite applies migrations in
+filename order after the three legacy foundation scripts. It then tests the final
+schema. Its minimal Auth model does not test real JWT validation, SMTP delivery,
+hosted configuration, or concurrent database transactions.
+
+CI runs the same `npm run check` for pull requests and pushes to `main` and
+`main2`. On failure it uploads browser traces/screenshots for seven days. Open a
+trace with `npx playwright show-trace <trace.zip>`. The workflow must be pushed
+before GitHub can run it; branch-protection settings are configured separately.
+
+The current review and remaining limitations are recorded in
+[main2-review.md](main2-review.md). Passing checks do not imply those open issues
+or unfinished checkout/return workflows are implemented.

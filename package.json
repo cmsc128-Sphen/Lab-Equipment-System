@@ -1,0 +1,20 @@
+{
+  "name": "lab-equipment-system-checks",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.12.0" },
+  "scripts": {
+    "test": "npm run test:client && npm run test:server && npm run test:db",
+    "test:client": "node scripts/test-client.mjs",
+    "test:server": "npm --prefix server test",
+    "test:db": "node --test tests/database/schema.test.mjs",
+    "test:browser": "playwright test",
+    "lint": "npm --prefix client run lint",
+    "build": "npm --prefix client run build",
+    "check": "npm test && npm run lint && npm run build && npm run test:browser"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.1",
+    "@playwright/test": "1.65.1"
+  }
+}

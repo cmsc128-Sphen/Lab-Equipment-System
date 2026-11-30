@@ -1,0 +1,142 @@
+import { test, expect, signInAs, inventoryItem } from './fixtures.js'
+
+test('stock response loss survives reload and reuses the original operation without adding twice', async ({ page }) => {
+    let available = 600
+
+    let version = '2026-11-30T00:00:00Z'
+
+    const attempts = []
+
+    await page.route('**/api/admin/inventory?*', (route) => route.fulfill({ json: {
+        items: [inventoryItem({ updatedAt: version,
+            stock: { total: available, available, reserved: 0, checkedOut: 0, unusable: 0 } })],
+        total: 1, page: 1, limit: 200, truncated: false,
+    } }))
+
+    await page.route('**/api/admin/inventory/*/adjust', async (route) => {
+        const payload = route.request().postDataJSON()
+
+        attempts.push(payload)
+
+        if (attempts.length === 1) {
+            // Simulate a successful write whose response never reached the browser.
+            available += payload.quantity
+
+            version = '2026-11-30T00:01:00Z'
+
+            await route.abort('connectionreset')
+
+            return
+        }
+
+        await route.fulfill({ json: { ok: true, result: {
+            itemId: inventoryItem().id, updatedAt: version, replayed: true,
+            stock: { available, total: available, reserved: 0, checked_out: 0, unusable: 0 },
+        } } })
+    })
+
+    await signInAs(page, 'staff')
+
+    await page.goto('/inventory/admin/items')
+
+    await page.getByRole('button', { name: 'Adjust stock', exact: true }).click()
+
+    await page.getByRole('spinbutton').fill('2')
+
+    await page.getByRole('textbox', { name: /Reason/ }).fill('New stock received')
+
+    await page.getByRole('button', { name: 'Review change', exact: true }).click()
+
+    await page.getByRole('button', { name: 'Confirm change', exact: true }).click()
+
+    await expect(page.getByText(/This change may already be saved/)).toBeVisible()
+
+    await page.reload()
+
+    await page.getByRole('button', { name: 'Adjust stock', exact: true }).click()
+
+    await expect(page.getByText(/This change may already be saved/)).toBeVisible()
+
+    await page.getByRole('button', { name: 'Confirm change', exact: true }).click()
+
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+
+    expect(attempts).toHaveLength(2)
+
+    expect(attempts[1]).toEqual(attempts[0])
+
+    expect(available).toBe(800)
+
+    expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('les-stock-adjustment:')))).toEqual([])
+})
+
+test('receipt links survive login, show readiness, recover expired sessions and hide the previous account', async ({ page }) => {
+    const requestId = '94e56ef0-b7f3-4d95-b7f0-02230ad8d8fc'
+
+    let status = 'approved'
+
+    let expired = false
+
+    await page.route('**/api/bookings/*', async (route) => {
+        const owner = route.request().headers().authorization === 'Bearer student'
+
+        if (!owner || expired) {
+            await route.fulfill({ status: expired ? 401 : 404, json: { error: { message: 'Request unavailable' } } })
+
+            return
+        }
+
+        await route.fulfill({ json: { request: {
+            id: requestId, request_no: 'REQ-RECEIPT', created_at: '2026-11-30T00:00:00Z',
+            status, subject: 'Chem 16', purpose: 'Research', borrow_date: '2026-12-01', return_date: '2026-12-02',
+            staff_notes: 'Partial allocation', denial_reason: '',
+            pickup_instructions: status === 'ready' ? 'Collect from the laboratory desk.' : null,
+            items: [{ id: 'line', item_name: 'Test beaker', unit: 'pcs', quantity_scale: 100, qty_requested: 600, qty_approved: 200 }],
+        } } })
+    })
+
+    await page.goto(`/student/requests/${requestId}`)
+
+    await page.getByLabel('Email', { exact: true }).fill('student@up.edu.ph')
+
+    await page.getByLabel('Password', { exact: true }).fill('test-password')
+
+    await page.getByRole('button', { name: 'Log in', exact: true }).click()
+
+    await expect(page).toHaveURL(new RegExp(`/student/requests/${requestId}$`))
+
+    await expect(page.getByRole('heading', { name: 'Request REQ-RECEIPT', exact: true })).toBeVisible()
+
+    await expect(page.getByText(/Please wait for a ready-for-pickup/)).toBeVisible()
+
+    status = 'ready'
+
+    await page.getByRole('button', { name: 'Refresh request', exact: true }).click()
+
+    await expect(page.getByText('Collect from the laboratory desk.', { exact: true })).toBeVisible()
+
+    expired = true
+
+    await page.getByRole('button', { name: 'Refresh request', exact: true }).click()
+
+    await page.getByRole('button', { name: 'Sign in again', exact: true }).click()
+
+    await expect(page).toHaveURL(/\/login$/)
+
+    expired = false
+
+    await page.getByLabel('Email', { exact: true }).fill('student@up.edu.ph')
+
+    await page.getByLabel('Password', { exact: true }).fill('test-password')
+
+    await page.getByRole('button', { name: 'Log in', exact: true }).click()
+
+    await expect(page.getByRole('heading', { name: 'Request REQ-RECEIPT', exact: true })).toBeVisible()
+
+    // Changing identity must remove the previous student's receipt immediately.
+    await page.evaluate(() => window.__setTestIdentity('other-student'))
+
+    await expect(page.getByText('Request not found.', { exact: true })).toBeVisible()
+
+    await expect(page.getByRole('heading', { name: 'Request REQ-RECEIPT', exact: true })).toHaveCount(0)
+})
