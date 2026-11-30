@@ -10,6 +10,41 @@ function item(id) {
     return { id, name: id, unit: 'pcs', quantityScale: 100, stock: { available: 500, reserved: 100, checkedOut: 100, unusable: 100 } }
 }
 
+test('new item creation sends scaled quantities and saved settings with the staff token', async () => {
+    let sent
+
+    const client = createAdminInventoryClient({ getAccessToken: async () => 'staff', useMock: false,
+        fetchImpl: async (url, options) => {
+            sent = { url, options, body: JSON.parse(options.body) }
+
+            return Response.json({ ok: true, item: { id: 'new-item', code: 'BEAKER', name: 'Beaker' } }, { status: 201 })
+        },
+    })
+
+    // The service forwards hundredths without scaling them a second time.
+    await client.createItem({ code: 'BEAKER', name: 'Beaker', type: 'equipment', categoryId: 'glassware',
+        unit: 'pcs', returnPolicy: 'reusable', initialStock: 600, lowStockThreshold: 500 })
+
+    assert.equal(sent.options.headers.Authorization, 'Bearer staff')
+
+    assert.equal(sent.body.initialStock, 600)
+
+    assert.equal(sent.body.lowStockThreshold, 500)
+
+    assert.equal(sent.body.returnPolicy, 'reusable')
+})
+
+test('an empty or mismatched creation response is not treated as a saved item', async () => {
+    // A proxy or incomplete upstream response must keep the form open for recovery.
+    for (const body of [{}, { ok: true, item: { id: 'other', code: 'OTHER', name: 'Other' } }]) {
+        const client = createAdminInventoryClient({ getAccessToken: async () => 'staff', useMock: false,
+            fetchImpl: async () => Response.json(body),
+        })
+
+        await assert.rejects(client.createItem({ code: 'BEAKER', name: 'Beaker' }), /Unable to confirm creation/)
+    }
+})
+
 test('staff catalogue fetches later pages before returning searchable items', async () => {
     const calls = []
 

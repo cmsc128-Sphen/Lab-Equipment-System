@@ -37,7 +37,7 @@ export function formatQuantity(amount, quantityScale = 100, unit = 'pcs') {
 // and disposables. Use the item's return policy when the API provides one;
 // until then, only equipment is treated as returnable.
 export function isReturnable(item) {
-  if (typeof item.returnPolicy === 'string') return item.returnPolicy === 'returnable'
+  if (typeof item.returnPolicy === 'string') return item.returnPolicy === 'reusable'
 
   return item.type === 'equipment'
 }

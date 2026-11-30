@@ -161,5 +161,87 @@ export function createAdminInventoryClient({
 
       return body
     },
+
+    async loadCategories({ signal } = {}) {
+      if (useMock) {
+        return [
+          { id: 'glassware', name: 'Glassware', type: 'equipment' },
+          { id: 'solvents', name: 'Solvents', type: 'chemical' },
+          { id: 'ppe', name: 'PPE', type: 'disposable' },
+        ]
+      }
+
+      const token = await getAccessToken()
+      if (!token) throw new Error('You must be signed in to load categories.')
+
+      const response = await fetchImpl('/api/admin/categories', {
+        headers: { Authorization: `Bearer ${token}` },
+        signal,
+      })
+
+      const body = await response.json().catch(() => ({}))
+      if (!response.ok) {
+        throw new Error(body?.error?.message ?? `Failed to load categories (${response.status}).`)
+      }
+
+      return Array.isArray(body.categories) ? body.categories : []
+    },
+
+    async createItem({
+      code,
+      name,
+      specification,
+      type,
+      categoryId,
+      unit,
+      returnPolicy,
+      location,
+      initialStock,
+      lowStockThreshold,
+      reason,
+      signal,
+    } = {}) {
+      if (useMock) {
+        return { ok: true, item: { id: crypto.randomUUID(), code, name } }
+      }
+
+      const token = await getAccessToken()
+      if (!token) throw new Error('You must be signed in to create inventory items.')
+
+      const response = await fetchImpl(endpoint, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          code,
+          name,
+          specification,
+          type,
+          categoryId,
+          unit,
+          returnPolicy,
+          location,
+          initialStock,
+          lowStockThreshold,
+          reason,
+        }),
+        signal,
+      })
+
+      const body = await response.json().catch(() => ({}))
+      if (!response.ok) {
+        const err = new Error(body?.error?.message ?? `Failed to create item (${response.status}).`)
+        err.code = body?.error?.code ?? ''
+        throw err
+      }
+
+      if (body?.ok !== true || !body.item?.id || body.item.code !== code || body.item.name !== name) {
+        throw new Error('Unable to confirm creation. Check whether this item code exists before trying again.')
+      }
+
+      return body
+    },
   }
 }
