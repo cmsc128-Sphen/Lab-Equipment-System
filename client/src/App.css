@@ -242,9 +242,57 @@
     padding: 32px;
 }
 
+.staff-deferred-page {
+    max-width: 760px;
+    margin: 48px auto;
+    padding: 32px;
+    color: #344054;
+    background: #fff;
+    border: 1px solid #d0d5dd;
+    border-radius: 8px;
+    font-family: Inter, Arial, sans-serif;
+}
+
+.staff-deferred-page h1 {
+    margin: 0 0 16px;
+    color: #27382d;
+    font-size: clamp(24px, 4vw, 32px);
+}
+
+.staff-deferred-page p {
+    line-height: 1.6;
+}
+
+.staff-deferred-eyebrow {
+    margin: 0 0 8px;
+    color: #52665a;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+}
+
+.staff-deferred-page a {
+    display: inline-block;
+    margin-top: 8px;
+    color: #315640;
+    font-weight: 700;
+}
+
+.staff-deferred-page a:focus-visible {
+    outline: 2px solid #315640;
+    outline-offset: 3px;
+}
+
 .student-inventory-page .app-shell {
     color: #475467;
     font-family: system-ui, 'Segoe UI', Roboto, sans-serif;
+}
+
+@media (max-width: 700px) {
+    .staff-deferred-page {
+        margin: 24px 16px;
+        padding: 24px;
+    }
 }
 
 @media (max-width: 900px) {

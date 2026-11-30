@@ -11,30 +11,46 @@ import departmentMark from '../student/booking/assets/department-mark.png'
 import './login.css'
 
 export default function ResetPasswordPage() {
-    const [access, setAccess] = useState(() => hasRecoveryUrlError(window.location) ? 'invalid' : 'checking')
+    const [invalidCallback] = useState(() => hasRecoveryUrlError(window.location))
+
+    const [access, setAccess] = useState(invalidCallback ? 'invalid' : 'checking')
+
     const [password, setPassword] = useState('')
+
     const [confirmation, setConfirmation] = useState('')
+
     const [failure, setFailure] = useState('')
+
     const [success, setSuccess] = useState(false)
+
     const [signedOut, setSignedOut] = useState(false)
+
     const [submitting, setSubmitting] = useState(false)
+
     const inFlight = useRef(false)
+
     const navigate = useNavigate()
+
     const { signOut } = useAuth()
 
     useEffect(() => {
+        // An ordinary login session cannot override an explicitly rejected reset link.
+        // Keep the callback error in the URL so refreshing cannot bypass it either.
+        if (invalidCallback) {
+            return
+        }
+
         let active = true
+
         let subscription
 
         try {
-            if (hasRecoveryUrlError(window.location)) {
-                window.history.replaceState(null, '', window.location.pathname)
-            }
-
             const supabase = getSupabase()
+
             const listener = supabase.auth.onAuthStateChange((_event, session) => {
                 if (active) setAccess(session ? 'ready' : 'invalid')
             })
+
             subscription = listener.data.subscription
 
             supabase.auth.getSession()
@@ -52,9 +68,10 @@ export default function ResetPasswordPage() {
 
         return () => {
             active = false
+
             subscription?.unsubscribe()
         }
-    }, [])
+    }, [invalidCallback])
 
     async function submit(event) {
         event.preventDefault()
@@ -82,12 +99,26 @@ export default function ResetPasswordPage() {
     }
 
     async function signOutForLogin() {
+        if (inFlight.current) {
+            return
+        }
+
         setFailure('')
+
+        inFlight.current = true
+
+        setSubmitting(true)
+
         try {
             await signOut()
+
             navigate('/login', { replace: true })
         } catch (error) {
             setFailure(error.message)
+        } finally {
+            inFlight.current = false
+
+            setSubmitting(false)
         }
     }
 
@@ -101,9 +132,12 @@ export default function ResetPasswordPage() {
             <div className="register-success" role="status">
                 <h2>Password updated</h2>
                 <p>Your password has been changed. Sign in with your new password to continue.</p>
+                {failure && <p className="login-error" role="alert">{failure}</p>}
                 {signedOut
                     ? <Link to="/login">Continue to log in</Link>
-                    : <button type="button" onClick={signOutForLogin}>Sign out and log in</button>}
+                    : <button type="button" onClick={signOutForLogin} disabled={submitting}>
+                        {submitting ? 'Signing out…' : 'Sign out and log in'}
+                    </button>}
             </div>
         )
     } else if (access !== 'ready') {

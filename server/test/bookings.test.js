@@ -58,7 +58,7 @@ async function fixture(context, options = {}) {
                 const rows = options.empty ? [] : isHistoryQuery
                     ? (options.historyRecords ?? [])
                     : url.pathname.endsWith('/requests')
-                    ? [{ id: bookingId, request_no: 'REQ-2026-1' }]
+                    ? [{ id: bookingId, request_no: 'REQ-2026-1', status: options.receiptStatus ?? 'pending' }]
                     : [{ id: lineId, request_id: bookingId, qty_requested: 15050, item: { available: 240025 } }];
 
                 const body = new Headers(init.headers).get('Accept') === 'application/vnd.pgrst.object+json'
@@ -323,6 +323,20 @@ test('student history and receipts explicitly filter by the authenticated owner'
     assert.equal(queries[1].url.searchParams.get('requester_id'), `eq.${studentId}`);
 
     assert.equal(queries[1].url.searchParams.get('id'), `eq.${bookingId}`);
+});
+
+test('only Ready receipts expose configured collection instructions', async (context) => {
+    for (const status of ['approved', 'ready']) {
+        const { url } = await fixture(context, { role: 'student', receiptStatus: status });
+
+        const response = await fetch(`${url.replace('/admin/bookings', '/bookings')}/${bookingId}`);
+
+        const result = await response.json();
+
+        assert.equal(response.status, 200);
+
+        assert.equal(result.request.pickup_instructions, status === 'ready' ? require('../pickup').getPickupInstructions() : null);
+    }
 });
 
 test('student summary counts own pending, ready, borrowed, and overdue records', async (context) => {

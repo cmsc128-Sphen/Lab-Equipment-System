@@ -28,23 +28,21 @@ function BookingStatus({ status }) {
 }
 
 function AdminDashboard() {
-  const [bookings, setBookings] = useState([])
-  const [total, setTotal] = useState(0)
+  const [listResult, setListResult] = useState(null)
+
+  const [detailResult, setDetailResult] = useState(null)
+
   const [page, setPage] = useState(1)
+
   const [selectedId, setSelectedId] = useState(null)
-  const [detailLoading, setDetailLoading] = useState(false)
-  const [detailError, setDetailError] = useState('')
+
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('All')
   const [sortBy, setSortBy] = useState('created_at')
   const [sortDir, setSortDir] = useState('desc')
   const [notice, setNotice] = useState('')
 
-  const [loading, setLoading] = useState(true)
-
   const [saving, setSaving] = useState(false)
-
-  const [loadError, setLoadError] = useState('')
 
   const [needsRefresh, setNeedsRefresh] = useState(false)
 
@@ -52,10 +50,37 @@ function AdminDashboard() {
 
   const statusParam = filter === 'All' ? 'all' : (statusKeyByLabel[filter] || 'all')
 
+  const listKey = JSON.stringify([page, statusParam, query, sortBy, sortDir, refreshVersion])
+
+  const currentList = listResult?.key === listKey ? listResult : null
+
+  const bookings = currentList?.bookings ?? []
+
+  const total = currentList?.total ?? 0
+
+  const loading = currentList === null
+
+  const loadError = currentList?.error ?? ''
+
+  const selectedRow = bookings.find((booking) => booking.id === selectedId)
+
+  const detailId = selectedRow?.id
+
+  // List responses cannot overwrite edits. Refetch details only when their saved version changes or staff refresh.
+  const detailKey = selectedRow ? JSON.stringify([detailId, selectedRow.updatedAt, refreshVersion]) : null
+
+  const currentDetail = detailKey && detailResult?.key === detailKey ? detailResult : null
+
+  const detailLoading = Boolean(selectedRow && !currentDetail)
+
+  const detailError = currentDetail?.error ?? ''
+
+  const selectedBooking = currentDetail?.booking ?? selectedRow
+
+  const decisionBlocked = saving || loading || detailLoading || Boolean(detailError) || needsRefresh || !currentDetail?.booking
+
   useEffect(() => {
     const controller = new AbortController()
-    setLoading(true)
-    setLoadError('')
 
     bookingClient.load({
       page,
@@ -69,59 +94,54 @@ function AdminDashboard() {
       .then((result) => {
         if (controller.signal.aborted) return
 
-        setBookings(result.bookings)
-        setTotal(result.total)
+        const lastPage = Math.max(1, Math.ceil(result.total / PAGE_LIMIT))
+
+        if (page > lastPage) {
+          setPage(lastPage)
+
+          return
+        }
+
+        setListResult({ ...result, key: listKey, error: '' })
+
         setSelectedId((current) =>
           result.bookings.some((row) => row.id === current) ? current : (result.bookings[0]?.id ?? null),
         )
-        setNeedsRefresh(false)
-        setLoading(false)
       })
       .catch((error) => {
         if (controller.signal.aborted) return
 
-        setBookings([])
-        setTotal(0)
-        setLoadError(error.message)
-        setLoading(false)
+        setListResult({ key: listKey, bookings: [], total: 0, error: error.message })
       })
 
     return () => controller.abort()
-  }, [page, statusParam, query, sortBy, sortDir, refreshVersion])
+  }, [page, statusParam, query, sortBy, sortDir, listKey])
 
   useEffect(() => {
-    if (!selectedId) {
-      setDetailLoading(false)
-      setDetailError('')
+    if (!detailKey || detailResult?.key === detailKey) {
       return
     }
 
     const controller = new AbortController()
-    setDetailLoading(true)
-    setDetailError('')
 
-    bookingClient.loadDetail(selectedId, { signal: controller.signal })
+    bookingClient.loadDetail(detailId, { signal: controller.signal })
       .then((detail) => {
         if (controller.signal.aborted) return
 
-        setBookings((current) =>
-          current.map((row) => (row.id === detail.id ? detail : row)),
-        )
-        setDetailLoading(false)
+        setDetailResult({ key: detailKey, booking: detail, error: '' })
+
+        setNeedsRefresh(false)
       })
       .catch((error) => {
         if (controller.signal.aborted) return
 
-        setDetailError(error.message)
-        setDetailLoading(false)
+        setDetailResult({ key: detailKey, booking: null, error: error.message })
       })
 
     return () => controller.abort()
-  }, [selectedId, refreshVersion])
+  }, [detailId, detailKey, detailResult?.key])
 
   function refreshBookings() {
-    setLoading(true)
-    setLoadError('')
     setRefreshVersion((version) => version + 1)
   }
 
@@ -141,8 +161,6 @@ function AdminDashboard() {
     setPage(1)
   }
 
-  const selectedBooking = bookings.find((booking) => booking.id === selectedId)
-  const pendingCount = bookings.filter((booking) => booking.status === 'Pending').length
   const visibleBookings = bookings
   const totalPages = Math.max(1, Math.ceil(total / PAGE_LIMIT))
   const activeSortOption = sortOptions.find((option) => option.value === sortBy) || sortOptions[0]
@@ -150,9 +168,14 @@ function AdminDashboard() {
   const rangeEnd = Math.min(total, (page - 1) * PAGE_LIMIT + visibleBookings.length)
 
   function updateSelectedBooking(updater) {
-    setBookings((current) =>
-      current.map((booking) => (booking.id === selectedId ? updater(booking) : booking)),
-    )
+    setDetailResult((current) => {
+      if (current?.key !== detailKey || !current.booking) {
+        return current
+      }
+
+      return { ...current, booking: updater(current.booking) }
+    })
+
     setNotice('')
   }
 
@@ -173,7 +196,7 @@ function AdminDashboard() {
   }
 
   async function saveDecision(action) {
-    if (saving || loading || needsRefresh || !selectedBooking) return
+    if (decisionBlocked || !selectedBooking) return
 
     if (action === 'approved' && !selectedBooking.items.some((item) => item.allocated > 0)) {
       setNotice('Allocate at least one available item before approving this request.')
@@ -238,7 +261,7 @@ function AdminDashboard() {
           <aside aria-label="Student bookings" className="booking-list-panel">
             <div className="list-panel-heading">
               <h2>Student bookings</h2>
-              <span>{visibleBookings.length} requests</span>
+              <span>{loading ? 'Loading…' : `${total} matching requests`}</span>
             </div>
 
             <label className="search-field">
@@ -263,7 +286,7 @@ function AdminDashboard() {
                   onClick={() => updateFilter(option)}
                   type="button"
                 >
-                  {option === 'All' ? `All · ${total}` : `Pending · ${pendingCount}`}
+                  {option}
                 </button>
               ))}
               <label className="status-filter">
@@ -401,7 +424,7 @@ function AdminDashboard() {
                       {selectedBooking.items.map((item, index) => {
                         const outOfStock = item.stock === 0
                         const rationed = item.allocated < item.requested && !outOfStock
-                        const editable = selectedBooking.status === 'Pending' && !saving && !loading && !needsRefresh
+                        const editable = selectedBooking.status === 'Pending' && !decisionBlocked
 
                         return (
                           <tr className={outOfStock && selectedBooking.status === 'Pending' ? 'out-of-stock-row' : ''} key={item.id}>
@@ -450,7 +473,7 @@ function AdminDashboard() {
                 <label>
                   <span>Decision notes (required for disapproval)</span>
                   <textarea
-                    disabled={selectedBooking.status !== 'Pending' || saving || loading || needsRefresh}
+                    disabled={selectedBooking.status !== 'Pending' || decisionBlocked}
                     onChange={(event) => updateSelectedBooking((booking) => ({ ...booking, staffNotes: event.target.value }))}
                     placeholder="Add allocation notes or explain why the request is disapproved..."
                     rows="2"
@@ -463,14 +486,14 @@ function AdminDashboard() {
               <footer className="review-footer">
                 <div className="next-step">
                   <div>
-                    <button className="prepare-button" disabled={selectedBooking.status !== 'Approved' || saving || loading || needsRefresh} onClick={() => saveDecision('ready')} type="button"><span aria-hidden="true">⬡</span> Mark ready for pickup</button>
+                    <button className="prepare-button" disabled={selectedBooking.status !== 'Approved' || decisionBlocked} onClick={() => saveDecision('ready')} type="button"><span aria-hidden="true">⬡</span> Mark ready for pickup</button>
                   </div>
                 </div>
                 <div className="decision-actions">
                   <div>
                     <button
                       className="disapprove-button"
-                      disabled={selectedBooking.status !== 'Pending' || saving || loading || needsRefresh}
+                      disabled={selectedBooking.status !== 'Pending' || decisionBlocked}
                       onClick={() => saveDecision('denied')}
                       type="button"
                     >
@@ -478,7 +501,7 @@ function AdminDashboard() {
                     </button>
                     <button
                       className="approve-button"
-                      disabled={selectedBooking.status !== 'Pending' || saving || loading || needsRefresh}
+                      disabled={selectedBooking.status !== 'Pending' || decisionBlocked}
                       onClick={() => saveDecision('approved')}
                       type="button"
                     >

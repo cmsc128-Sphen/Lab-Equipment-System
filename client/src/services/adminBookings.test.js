@@ -110,6 +110,21 @@ test('decision writes preserve the version and scale chemical allocations exactl
     await assert.rejects(client.decide(booking, 'approved'), /whole quantities/)
 })
 
+test('detail reads reject another request or a header without complete line items', async () => {
+    const header = bookingRow('selected-request')
+
+    delete header.lines
+
+    for (const row of [bookingRow('another-request'), header]) {
+        const client = createAdminBookingClient({
+            getAccessToken: async () => 'staff-session',
+            fetchImpl: async () => json({ booking: row }),
+        })
+
+        await assert.rejects(client.loadDetail('selected-request'), /invalid request/)
+    }
+})
+
 test('missing sessions do not issue an unauthorized fetch', async () => {
     let calls = 0
 

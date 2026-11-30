@@ -63,7 +63,12 @@ export default function PageNavigation() {
                         <NavLink to="/student/requests">My requests</NavLink>
                     </>
                 ) : (
-                    <NavLink to="/inventory/admin">Booking review</NavLink>
+                    <>
+                        <NavLink to="/inventory/admin" end>Bookings</NavLink>
+                        <NavLink to="/inventory/admin/items">Inventory</NavLink>
+                        <NavLink to="/staff/returns">Returns</NavLink>
+                        <NavLink to="/staff/records">Records</NavLink>
+                    </>
                 )}
             </nav>
             {['admin', 'lab_aid'].includes(profile.role) && (

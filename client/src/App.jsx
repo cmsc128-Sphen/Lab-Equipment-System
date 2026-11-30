@@ -18,7 +18,11 @@ import { homeForRole } from './auth/roles.js'
 
 import AdminDashboard from './admin/AdminDashboard.jsx'
 
+import AdminInventoryRoute from './admin/AdminInventoryRoute.jsx'
+
 import PageNavigation from './components/PageNavigation.jsx'
+
+import StaffDeferredPage from './components/StaffDeferredPage.jsx'
 
 import StudentBookingRoute from './student/booking/StudentBookingRoute.jsx'
 
@@ -76,6 +80,22 @@ export function AppRoutes() {
                             <div className="admin-page"><AdminDashboard /></div>
                         } />
                         <Route path="/admin/bookings" element={<Navigate to="/inventory/admin" replace />} />
+                        <Route path="/inventory/admin/items" element={<AdminInventoryRoute />} />
+                        <Route path="/staff/inventory" element={<Navigate to="/inventory/admin/items" replace />} />
+                        <Route path="/staff/returns" element={
+                            <StaffDeferredPage
+                                title="Returns"
+                                task="S4-26–S4-32"
+                                description="Staff return intake, inspection, and stock reconciliation are not available yet."
+                            />
+                        } />
+                        <Route path="/staff/records" element={
+                            <StaffDeferredPage
+                                title="Records"
+                                task="S4-33"
+                                description="Searchable staff booking and return history is not available yet."
+                            />
+                        } />
                     </Route>
                 </Route>
                 <Route path="*" element={

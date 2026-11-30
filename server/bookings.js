@@ -2,6 +2,8 @@ const express = require('express');
 
 const { createAuthenticationMiddleware, requireRoles } = require('./auth');
 
+const { getPickupInstructions } = require('./pickup');
+
 const requestColumns = 'id,request_no,requester_snapshot,subject,purpose,borrow_date,return_date,status,staff_notes,denial_reason,created_at,updated_at';
 
 const lineColumns = 'id,request_id,item_id,item_name,item_type,unit,quantity_scale,qty_requested,qty_approved,item:items(available,is_active,category:categories(name,is_active))';
@@ -330,7 +332,11 @@ function createBookingsRouter(authenticate = createAuthenticationMiddleware()) {
             // INFO after the complete saved request and lines have loaded.
             console.log(`[INFO] bookings.student_detail_completed lines=${lines.data.length}`);
 
-            return response.json({ request: { ...data, items: lines.data } });
+            return response.json({ request: {
+                ...data,
+                items: lines.data,
+                pickup_instructions: data.status === 'ready' ? getPickupInstructions() : null,
+            } });
         } catch {
             // ERROR for failed or truncated reads; never return a partial receipt.
             console.error('[ERROR] bookings.student_detail_failed nextAction=retry');
