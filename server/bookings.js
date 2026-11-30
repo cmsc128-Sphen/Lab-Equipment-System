@@ -191,59 +191,132 @@ function createBookingsRouter(authenticate = createAuthenticationMiddleware()) {
     });
 
     router.get('/admin/bookings', async (request, response) => {
-        const pageText = request.query.page ?? '1';
+        const {
+            page: pageText = '1',
+            limit: limitText = '20',
+            status = 'all',
+            search = '',
+            sortBy = 'created_at',
+            sortDir = 'desc',
+        } = request.query;
 
+        const allowedQueryKeys = new Set(['page', 'limit', 'status', 'search', 'sortBy', 'sortDir']);
+        const allowedSortFields = new Set(['created_at', 'borrow_date', 'return_date']);
+        const allowedSortDirs = new Set(['asc', 'desc']);
         const page = Number(pageText);
+        const limit = Number(limitText);
 
-        if (typeof pageText !== 'string' || !/^\d+$/.test(pageText) || !Number.isInteger(page)
-            || page < 1 || page > 25 || Object.keys(request.query).some((key) => key !== 'page')) {
-            return response.status(400).json({ error: { code: 'INVALID_PAGE', message: 'Use page 1–25.' } });
+        if (Object.keys(request.query).some((key) => !allowedQueryKeys.has(key))
+            || typeof pageText !== 'string' || !/^\d+$/.test(pageText) || !Number.isSafeInteger(page) || page < 1 || page > 10000
+            || typeof limitText !== 'string' || !/^\d+$/.test(limitText) || !Number.isSafeInteger(limit) || limit < 1 || limit > 50
+            || typeof status !== 'string' || (status !== 'all' && !Object.hasOwn(submissionStatuses, status))
+            || typeof search !== 'string' || search.length > 200
+            || typeof sortBy !== 'string' || !allowedSortFields.has(sortBy)
+            || typeof sortDir !== 'string' || !allowedSortDirs.has(sortDir)) {
+            return response.status(400).json({ error: { code: 'INVALID_QUERY', message: 'Check the queue filters, sort order, or page number.' } });
         }
 
-        // INFO before reading the staff queue; page contains no borrower information.
-        console.log(`[INFO] bookings.fetch_started page=${page}`);
+        const trimmedSearch = search.trim();
+
+        // INFO before reading the staff queue; page/filters contain no borrower information.
+        console.log(`[INFO] bookings.fetch_started page=${page} limit=${limit} status=${status} sortBy=${sortBy} sortDir=${sortDir}`);
 
         try {
             const signal = AbortSignal.timeout(20000);
 
-            const { data, count, error } = await request.auth.supabase.from('requests')
-                .select(requestColumns, { count: 'exact' })
-                .order('created_at', { ascending: false }).order('id')
-                .range((page - 1) * 200, page * 200 - 1).abortSignal(signal);
+            let query = request.auth.supabase.from('requests')
+                .select(requestColumns, { count: 'exact' });
 
-            if (error || !Array.isArray(data) || !Number.isSafeInteger(count)) throw new Error('Queue unavailable');
-
-            const lines = [];
-
-            if (data.length) {
-                // Fetch line items separately so PostgREST's row cap cannot silently truncate a booking.
-                for (let offset = 0; ; offset += 200) {
-                    const result = await request.auth.supabase.from('request_items')
-                        .select(lineColumns, { count: 'exact' }).in('request_id', data.map((row) => row.id))
-                        .order('id').range(offset, offset + 199).abortSignal(signal);
-
-                    if (result.error || !Array.isArray(result.data) || !Number.isSafeInteger(result.count)
-                        || result.count > 10000) throw new Error('Lines unavailable');
-
-                    lines.push(...result.data);
-
-                    if (lines.length === result.count) break;
-
-                    if (!result.data.length || lines.length > result.count) throw new Error('Lines changed');
-                }
+            if (status !== 'all') {
+                query = query.eq('status', status);
             }
 
-            const bookings = data.map((row) => ({ ...row, lines: lines.filter((line) => line.request_id === row.id) }));
+            if (trimmedSearch) {
+                const escaped = trimmedSearch.replace(/[%_\\,()]/g, (ch) => `\\${ch}`);
+                query = query.or(
+                    `request_no.ilike.%${escaped}%,requester_snapshot->>name.ilike.%${escaped}%,requester_snapshot->>id_number.ilike.%${escaped}%`,
+                );
+            }
+
+            const { data, count, error } = await query
+                .order(sortBy, { ascending: sortDir === 'asc' })
+                .order('id', { ascending: true })
+                .range((page - 1) * limit, page * limit - 1)
+                .abortSignal(signal);
+
+            if (error || !Array.isArray(data) || !Number.isSafeInteger(count) || count < 0) {
+                throw new Error('Queue unavailable');
+            }
 
             // INFO after all rows have loaded, including valid empty queues.
-            console.log(`[INFO] bookings.fetch_completed count=${bookings.length} total=${count}`);
+            console.log(`[INFO] bookings.fetch_completed count=${data.length} total=${count}`);
 
-            return response.json({ bookings, total: count, page, truncated: page * 200 < count });
+            return response.json({
+                bookings: data,
+                total: count,
+                page,
+                limit,
+                truncated: page * limit < count,
+                sortBy,
+                sortDir,
+            });
         } catch {
             // ERROR on upstream failure; omit private borrower/provider details and allow retry.
             console.error('[ERROR] bookings.fetch_failed nextAction=retry');
 
             return response.status(503).json({ error: { code: 'BOOKINGS_UNAVAILABLE', message: 'Unable to load bookings. Please try again.' } });
+        }
+    });
+
+    router.get('/admin/bookings/:id', async (request, response) => {
+        if (!uuidPattern.test(request.params.id) || Object.keys(request.query).length) {
+            return response.status(400).json({ error: { code: 'BOOKING_INVALID', message: 'Use a valid request ID without query parameters.' } });
+        }
+
+        // INFO before reading a single staff booking detail.
+        console.log('[INFO] bookings.admin_detail_started');
+
+        try {
+            const signal = AbortSignal.timeout(15000);
+
+            const { data, error } = await request.auth.supabase.from('requests')
+                .select(requestColumns)
+                .eq('id', request.params.id)
+                .maybeSingle()
+                .abortSignal(signal);
+
+            if (error) throw new Error('Detail unavailable');
+
+            if (!data) {
+                return response.status(404).json({ error: { code: 'BOOKING_NOT_FOUND', message: 'This booking no longer exists.' } });
+            }
+
+            const lines = [];
+            for (let offset = 0; ; offset += 200) {
+                const result = await request.auth.supabase.from('request_items')
+                    .select(lineColumns, { count: 'exact' })
+                    .eq('request_id', data.id)
+                    .order('id')
+                    .range(offset, offset + 199)
+                    .abortSignal(signal);
+
+                if (result.error || !Array.isArray(result.data) || !Number.isSafeInteger(result.count)) {
+                    throw new Error('Lines unavailable');
+                }
+
+                lines.push(...result.data);
+
+                if (lines.length === result.count) break;
+                if (!result.data.length || lines.length > result.count) throw new Error('Lines changed');
+            }
+
+            console.log(`[INFO] bookings.admin_detail_completed lines=${lines.length}`);
+
+            return response.json({ booking: { ...data, lines } });
+        } catch {
+            console.error('[ERROR] bookings.admin_detail_failed nextAction=retry');
+
+            return response.status(503).json({ error: { code: 'BOOKINGS_UNAVAILABLE', message: 'Unable to load booking details. Please try again.' } });
         }
     });
 

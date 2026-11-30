@@ -12,15 +12,16 @@ import './InventoryPage.css'
 
 function InventoryPage() {
   const { profile } = useAuth()
+  const userId = profile.id
 
   const [items, setItems] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [savedCart, setSavedCart] = useState(() => {
     try {
-      return { items: readInventoryCart(profile.id), error: '' }
+      return { userId, items: readInventoryCart(userId), error: '' }
     } catch (loadError) {
-      return { items: [], error: loadError.message }
+      return { userId, items: [], error: loadError.message }
     }
   })
   const [query, setQuery] = useState('')
@@ -28,8 +29,9 @@ function InventoryPage() {
   const [availability, setAvailability] = useState('All')
   const [itemsPerPage, setItemsPerPage] = useState(15)
   const [currentPage, setCurrentPage] = useState(1)
-  const cart = savedCart.items
-  const cartError = savedCart.error
+  const cart = savedCart.userId === userId ? savedCart.items : []
+  const cartError = savedCart.userId === userId ? savedCart.error : ''
+  const cartReady = savedCart.userId === userId
 
   useEffect(() => {
     let active = true
@@ -64,11 +66,10 @@ function InventoryPage() {
       : [...cart, toInventoryCartItem(item)]
 
     try {
-      writeInventoryCart(profile.id, nextCart)
-
-      setSavedCart({ items: nextCart, error: '' })
+      writeInventoryCart(userId, nextCart)
+      setSavedCart({ userId, items: nextCart, error: '' })
     } catch (saveError) {
-      setSavedCart((current) => ({ ...current, error: saveError.message }))
+      setSavedCart({ userId, items: cart, error: saveError.message })
     }
   }
 
@@ -297,7 +298,7 @@ function InventoryPage() {
                           aria-label={`${cart.some((cartItem) => cartItem.id === item.id) ? 'Remove' : 'Add'} ${item.name} ${cart.some((cartItem) => cartItem.id === item.id) ? 'from' : 'to'} booking cart`}
                           className="add-to-booking-button"
                           aria-pressed={cart.some((cartItem) => cartItem.id === item.id)}
-                          disabled={Boolean(cartError) || item.stock.available <= 0}
+                          disabled={!cartReady || Boolean(cartError) || item.stock.available <= 0}
                           onClick={() => toggleCartItem(item)}
                           title={cart.some((cartItem) => cartItem.id === item.id) ? 'Remove from booking cart' : 'Add to booking cart'}
                           type="button"
