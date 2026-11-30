@@ -145,7 +145,7 @@ export function createAdminBookingClient({ getAccessToken, fetchImpl = fetch }) 
         async loadDetail(bookingId, { signal } = {}) {
             const result = await request(`/${bookingId}`, { signal })
 
-            if (!result?.booking) {
+            if (result?.booking?.id !== bookingId || !Array.isArray(result.booking.lines)) {
                 throw new Error('The booking API returned an invalid request.')
             }
 
