@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { createStudentRequestClient, formatStudentDate, summarizeItems } from './studentRequests.js'
+import { createStudentRequestClient, formatHistoryQuantity, formatStudentDate, summarizeItems } from './studentRequests.js'
 
 const requestRow = {
   id: 'request-1',
@@ -95,6 +95,7 @@ test('student history client maps item-level records and sends server-side filte
       status: 'Pending',
       staffNotes: '',
       denialReason: '',
+      pickupInstructions: '',
     },
   })
   assert.equal(result.total, 9)
@@ -153,4 +154,43 @@ test('student dashboard summary validates its totals and utility labels remain s
   })
   assert.equal(summarizeItems([{ name: 'Beaker' }, { name: 'Flask' }, { name: 'Test tube' }]), 'Beaker + 2 more')
   assert.equal(formatStudentDate('2026-11-23'), '23 Nov 2026')
+})
+
+test('history quantities distinguish requested amounts from saved zero and partial allocations', () => {
+  const record = { requested: 6, approved: 0, unit: 'pcs', request: { statusKey: 'approved' } }
+
+  // A zero approved quantity must never fall back to the six requested pieces.
+  assert.equal(formatHistoryQuantity(record), 'Not allocated')
+
+  assert.equal(formatHistoryQuantity({ ...record, approved: 2 }), '2 pcs')
+
+  assert.equal(formatHistoryQuantity({ ...record, approved: 1 }), '1 pc')
+
+  assert.equal(formatHistoryQuantity({ ...record, request: { statusKey: 'pending' } }), '6 pcs')
+
+  assert.equal(formatHistoryQuantity({ ...record, request: { statusKey: 'denied' } }), '6 pcs')
+
+  assert.equal(formatHistoryQuantity({ ...record, approved: 125.5, unit: 'mL', request: { statusKey: 'ready' } }), '125.5 mL')
+})
+
+test('receipt reads preserve pickup instructions and reject a mismatched request or malformed instructions', async () => {
+  const detail = { ...requestRow, status: 'ready', pickup_instructions: 'Collect from lab staff.', items: [] }
+
+  const client = clientWith(async () => Response.json({ request: detail }))
+
+  assert.equal((await client.loadDetail(requestRow.id)).pickupInstructions, 'Collect from lab staff.')
+
+  for (const request of [{ ...detail, id: 'another-request' }, { ...detail, pickup_instructions: {} }]) {
+    await assert.rejects(clientWith(async () => Response.json({ request })).loadDetail(requestRow.id), /invalid request details/)
+  }
+})
+
+test('receipt errors distinguish expired sessions from unavailable or other-owner requests', async () => {
+  const expired = clientWith(async () => new Response('', { status: 401 }))
+
+  await assert.rejects(expired.loadDetail(requestRow.id), { code: 'UNAUTHENTICATED' })
+
+  const missing = clientWith(async () => Response.json({ error: { message: 'Private owner details' } }, { status: 404 }))
+
+  await assert.rejects(missing.loadDetail(requestRow.id), { code: 'BOOKING_NOT_FOUND', message: 'Request not found.' })
 })

@@ -37,6 +37,7 @@ function toRequest(row) {
     status: studentRequestStatuses[row.status],
     staffNotes: row.staff_notes || '',
     denialReason: row.denial_reason || '',
+    pickupInstructions: row.pickup_instructions ?? '',
   }
 }
 
@@ -49,7 +50,7 @@ function toItems(lines) {
     if (!line || typeof line.id !== 'string' || typeof line.item_name !== 'string'
       || typeof line.unit !== 'string' || line.quantity_scale !== 100
       || !Number.isSafeInteger(line.qty_requested) || line.qty_requested < 1
-      || !Number.isSafeInteger(line.qty_approved) || line.qty_approved < 0) {
+      || !Number.isSafeInteger(line.qty_approved) || line.qty_approved < 0 || line.qty_approved > line.qty_requested) {
       throw new Error('The request service returned invalid item details.')
     }
 
@@ -78,7 +79,7 @@ function toHistoryRecord(record) {
 export function createStudentRequestClient({ getAccessToken, fetchImpl = fetch }) {
   async function request(path, { signal } = {}) {
     const token = await getAccessToken()
-    if (!token) throw new Error('Sign in again to view your requests.')
+    if (!token) throw Object.assign(new Error('Sign in again to view your requests.'), { code: 'UNAUTHENTICATED' })
 
     const timeout = AbortSignal.timeout(15000)
     const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout
@@ -96,6 +97,15 @@ export function createStudentRequestClient({ getAccessToken, fetchImpl = fetch }
     }
 
     const body = await response.json().catch(() => null)
+
+    if (response.status === 401) {
+      throw Object.assign(new Error('Sign in again to view your requests.'), { code: 'UNAUTHENTICATED' })
+    }
+
+    if (response.status === 404) {
+      throw Object.assign(new Error('Request not found.'), { code: 'BOOKING_NOT_FOUND' })
+    }
+
     if (!response.ok) {
       throw new Error(body?.error?.message || 'Unable to load your requests. Try again.')
     }
@@ -157,7 +167,8 @@ export function createStudentRequestClient({ getAccessToken, fetchImpl = fetch }
       }
 
       const body = await request(`/${encodeURIComponent(id)}`, options)
-      if (!validRequest(body?.request)) {
+      if (!validRequest(body?.request) || body.request.id !== id
+        || (body.request.pickup_instructions != null && typeof body.request.pickup_instructions !== 'string')) {
         throw new Error('The request service returned invalid request details.')
       }
 
@@ -179,6 +190,22 @@ export function createStudentRequestClient({ getAccessToken, fetchImpl = fetch }
 export function summarizeItems(items) {
   if (!Array.isArray(items) || items.length === 0) return 'No items'
   return items.length > 1 ? `${items[0].name} + ${items.length - 1} more` : items[0].name
+}
+
+export function formatHistoryQuantity(record) {
+  const hasAllocation = ['approved', 'ready', 'claimed', 'return_pending', 'closed'].includes(record.request.statusKey)
+
+  if (hasAllocation && record.approved === 0) {
+    return 'Not allocated'
+  }
+
+  const quantity = hasAllocation ? record.approved : record.requested
+
+  const formatted = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(quantity)
+
+  const unit = record.unit === 'pcs' ? (quantity === 1 ? 'pc' : 'pcs') : record.unit
+
+  return `${formatted} ${unit}`
 }
 
 export function formatStudentDate(value) {

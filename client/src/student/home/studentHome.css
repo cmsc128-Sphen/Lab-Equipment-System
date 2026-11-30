@@ -594,6 +594,45 @@
     font-size: 12px;
 }
 
+.student-receipt-notice {
+    margin: 16px 0;
+    padding: 14px 16px;
+    color: #245335;
+    background: #edf3ef;
+    border-left: 3px solid #2f6b47;
+}
+
+.student-request-detail-heading {
+    flex-wrap: wrap;
+}
+
+.student-dashboard button.student-secondary-link {
+    min-width: 0;
+    min-height: 40px;
+    padding: 8px 14px;
+    border: 1px solid #2f754f;
+    border-radius: 4px;
+    font: inherit;
+    cursor: pointer;
+}
+
+.student-dashboard button.student-secondary-link:focus-visible {
+    outline: 2px solid #2f754f;
+    outline-offset: 3px;
+}
+
+.student-receipt-notice p:first-child {
+    margin-top: 0;
+}
+
+.student-receipt-notice p:last-child {
+    margin-bottom: 0;
+}
+
+.student-collection-instructions {
+    white-space: pre-wrap;
+}
+
 @media (max-width: 700px) {
     .student-requests-filters {
         flex-direction: column;

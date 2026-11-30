@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
 
-import { Link, useParams } from 'react-router'
+import { Link, useNavigate, useParams } from 'react-router'
+
+import { useAuth } from '../../auth/AuthContext.js'
 
 import { getIdToken } from '../../auth/getIdToken.js'
-import { createStudentRequestClient, formatStudentDate, studentRequestStatuses } from '../../services/studentRequests.js'
+import { createStudentRequestClient, formatHistoryQuantity, formatStudentDate, studentRequestStatuses } from '../../services/studentRequests.js'
 import './studentHome.css'
 
 const requestClient = createStudentRequestClient({ getAccessToken: getIdToken })
@@ -82,14 +84,6 @@ function deriveDisplayStatus(request, today = manilaToday()) {
     }
 
     return { key: request.statusKey, label: request.status }
-}
-
-function formatQuantity(record) {
-    const quantity = record.approved > 0 ? record.approved : record.requested
-    const formatted = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(quantity)
-    const unit = record.unit === 'pcs' ? (quantity === 1 ? 'pc' : 'pcs') : record.unit
-
-    return `${formatted} ${unit}`
 }
 
 function csvCell(value) {
@@ -173,7 +167,7 @@ function RequestList() {
                     record.name,
                     record.request.reference,
                     record.request.subject,
-                    formatQuantity(record),
+                    formatHistoryQuantity(record),
                     record.request.borrowDate,
                     record.request.returnDate,
                     deriveDisplayStatus(record.request).label,
@@ -290,7 +284,7 @@ function RequestList() {
                                             </Link>
                                             <span>{request.reference} · {request.subject}</span>
                                         </td>
-                                        <td>{formatQuantity(record)}</td>
+                                        <td>{formatHistoryQuantity(record)}</td>
                                         <td>{isCollected ? formatStudentDate(request.borrowDate) : 'Not collected'}</td>
                                         <td>
                                             <span className="student-due-primary">{dueInfo.primary}</span>
@@ -342,10 +336,20 @@ function RequestList() {
 }
 
 function RequestDetail({ requestId }) {
+    const { signOut } = useAuth()
+
+    const navigate = useNavigate()
+
     const [result, setResult] = useState(null)
-    const currentResult = result?.id === requestId ? result : null
+
+    const [refresh, setRefresh] = useState(0)
+
+    const currentResult = result?.id === requestId && result.version === refresh ? result : null
+
     const request = currentResult?.request ?? null
+
     const error = currentResult?.error ?? ''
+
     const loading = currentResult === null
 
     useEffect(() => {
@@ -353,21 +357,39 @@ function RequestDetail({ requestId }) {
 
         requestClient.loadDetail(requestId, { signal: controller.signal })
             .then((detail) => {
-                if (!controller.signal.aborted) setResult({ id: requestId, request: detail, error: '' })
+                if (!controller.signal.aborted) setResult({ id: requestId, version: refresh, request: detail, error: '' })
             })
             .catch((loadError) => {
-                if (!controller.signal.aborted) setResult({ id: requestId, request: null, error: loadError.message })
+                if (!controller.signal.aborted) setResult({ id: requestId, version: refresh, request: null, error: loadError.message, code: loadError.code })
             })
 
         return () => controller.abort()
-    }, [requestId])
+    }, [requestId, refresh])
+
+    async function signInAgain() {
+        try {
+            await signOut()
+
+            navigate('/login', { state: { from: `/student/requests/${requestId}` }, replace: true })
+        } catch {
+            setResult((current) => ({ ...current, error: 'Unable to sign out. Please try again.' }))
+        }
+    }
 
     if (loading) return <main className="student-dashboard"><p role="status">Loading request details…</p></main>
 
     return (
         <main className="student-dashboard">
             <Link className="student-back-home" to="/student/requests">‹ Back to My requests</Link>
-            {error && <p className="student-dashboard-error" role="alert">{error}</p>}
+            {error && (
+                <div>
+                    <p className="student-dashboard-error" role="alert">{error}</p>
+                    {currentResult.code === 'BOOKING_NOT_FOUND' && <p>Check the link and sign in with the account that submitted this request.</p>}
+                    {currentResult.code === 'UNAUTHENTICATED'
+                        ? <button className="student-secondary-link" type="button" onClick={signInAgain}>Sign in again</button>
+                        : currentResult.code !== 'BOOKING_NOT_FOUND' && <button className="student-secondary-link" type="button" onClick={() => setRefresh((value) => value + 1)}>Try again</button>}
+                </div>
+            )}
             {request && (
                 <>
                     <div className="student-dashboard-heading">
@@ -377,8 +399,16 @@ function RequestDetail({ requestId }) {
                     <section className="student-dashboard-panel student-request-detail">
                         <div className="student-request-detail-heading">
                             <h2>Request details</h2>
+                            <button className="student-secondary-link" type="button" onClick={() => setRefresh((value) => value + 1)}>Refresh request</button>
                             <StatusBadge statusKey={request.statusKey} label={request.status} />
                         </div>
+                        {request.statusKey === 'approved' && <p className="student-receipt-notice">Approved. Please wait for a ready-for-pickup notification before collecting your items.</p>}
+                        {request.statusKey === 'ready' && (
+                            <div className="student-receipt-notice">
+                                <p>Your items are ready for pickup from the laboratory.</p>
+                                {request.pickupInstructions && <><h3>Collection instructions</h3><p className="student-collection-instructions">{request.pickupInstructions}</p></>}
+                            </div>
+                        )}
                         <dl className="student-request-fields">
                             <div><dt>Pickup date</dt><dd>{formatStudentDate(request.borrowDate)}</dd></div>
                             <div><dt>Expected return</dt><dd>{formatStudentDate(request.returnDate)}</dd></div>
@@ -396,7 +426,7 @@ function RequestDetail({ requestId }) {
                                         <tr key={item.id}>
                                             <td><strong>{item.name}</strong>{item.remark && <span>{item.remark}</span>}</td>
                                             <td>{item.requested}</td>
-                                            <td>{item.approved}</td>
+                                            <td>{['pending', 'denied', 'cancelled'].includes(request.statusKey) ? '—' : item.approved > 0 ? item.approved : 'Not allocated'}</td>
                                             <td>{item.unit}</td>
                                         </tr>
                                     ))}
@@ -412,5 +442,10 @@ function RequestDetail({ requestId }) {
 
 export default function StudentRequests() {
     const { requestId } = useParams()
-    return requestId ? <RequestDetail requestId={requestId} /> : <main className="student-dashboard"><RequestList /></main>
+
+    const { profile, session } = useAuth()
+
+    return requestId
+        ? <RequestDetail key={`${profile.id}:${requestId}:${session?.access_token}`} requestId={requestId} />
+        : <main className="student-dashboard"><RequestList key={profile.id} /></main>
 }
