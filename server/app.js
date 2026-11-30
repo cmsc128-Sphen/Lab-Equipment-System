@@ -10,9 +10,9 @@ const { checkSupabaseConnection } = require('./supabase');
 
 const { createAuthenticationMiddleware } = require('./auth');
 
-const { createInventoryRouter } = require('./inventory');
+const { createInventoryRouter } = require('./inventory/routes');
 
-const { createBookingsRouter } = require('./bookings');
+const { createBookingsRouter } = require('./bookings/routes');
 
 const { createStaffRouter } = require('./staff');
 

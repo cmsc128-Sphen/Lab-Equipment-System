@@ -166,6 +166,10 @@ Sign in with an active, verified student account and open `/student/booking`. Th
 
 ## Checks
 
+Backend contributions follow the [module structure](docs/backend-structure.md)
+and [mutation contracts](docs/mutation-contracts.md). Existing routes and RPCs
+keep their compatibility contracts when internal files are reorganized.
+
 From the repository root:
 
 ```bash

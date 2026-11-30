@@ -2,6 +2,8 @@ const express = require('express');
 
 const { createAuthenticationMiddleware, requireRoles } = require('./auth');
 
+const { mutationContracts } = require('./contracts/mutations');
+
 function createStaffRouter(authenticate = createAuthenticationMiddleware()) {
     const router = express.Router();
 
@@ -17,7 +19,7 @@ function createStaffRouter(authenticate = createAuthenticationMiddleware()) {
         console.log(`[INFO] staff.duty_started onDuty=${body.isOnDuty}`);
 
         try {
-            const { data, error } = await request.auth.supabase.rpc('set_staff_duty', {
+            const { data, error } = await request.auth.supabase.rpc(mutationContracts.setStaffDuty.rpc, {
                 p_is_on_duty: body.isOnDuty,
             }).abortSignal(AbortSignal.timeout(15000));
 
