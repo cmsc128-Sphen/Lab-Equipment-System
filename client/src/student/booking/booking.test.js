@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { bookingPayload, isUncertainFailure, recheckErrors, reconcileDraft, refreshDraft, validateBooking } from './booking.js'
+import { bookingPayload, isUncertainFailure, manilaToday, recheckErrors, reconcileDraft, refreshDraft, validateBooking } from './booking.js'
 import { createRequestSubmitter } from '../../services/bookingRequests.js'
 import { readBookingDraft, writeBookingDraft } from '../inventoryCart.js'
 
@@ -33,6 +33,25 @@ test('rejects empty forms, past/reversed dates and nonexistent calendar dates', 
   assert.ok(validate({ ...form, returnDate: '2026-10-31' }).returnDate)
   assert.ok(validate({ ...form, borrowDate: '2026-02-30' }).borrowDate)
   assert.ok(validate({ ...form, borrowDate: '' }).borrowDate)
+})
+
+test('Manila today advances at Philippine midnight, including the new year', () => {
+  assert.equal(manilaToday(new Date('2026-11-30T15:59:59Z')), '2026-11-30')
+  assert.equal(manilaToday(new Date('2026-11-30T16:00:00Z')), '2026-12-01')
+  assert.equal(manilaToday(new Date('2026-12-31T16:00:00Z')), '2027-01-01')
+})
+
+test('booking date rules use the Manila calendar date', () => {
+  const today = manilaToday(new Date('2026-11-30T16:30:00Z'))
+  const validateDates = (borrowDate, returnDate) => validateBooking({ ...form, borrowDate, returnDate }, [equipment], today)
+
+  assert.deepEqual(validateDates('2026-11-30', '2026-12-01'), { borrowDate: 'Borrowing date cannot be in the past.' })
+  assert.deepEqual(validateDates('2026-12-01', '2026-12-01'), {})
+  assert.deepEqual(validateDates('2026-12-01', '2026-11-30'), { returnDate: 'Return date must be on or after borrowing date.' })
+  assert.deepEqual(validateDates('2026-02-30', '2026-13-01'), {
+    borrowDate: 'Choose a valid borrowing date.',
+    returnDate: 'Choose a valid return date.',
+  })
 })
 
 test('rejects empty selection, duplicate items and invalid quantities', () => {
@@ -94,6 +113,12 @@ test('builds a trimmed payload with integer-hundredth quantities and no borrower
   assert.equal(bookingPayload(form, [{ ...chemical, quantity: '0.29' }]).items[0].quantity, 29)
   assert.equal('borrower' in payload, false)
   assert.equal(bookingPayload(form, [equipment], 'key-1').submissionKey, 'key-1')
+})
+
+test('booking payload preserves date-only strings', () => {
+  const payload = bookingPayload({ ...form, borrowDate: '2026-12-31', returnDate: '2027-01-01' }, [equipment], 'draft-key')
+  assert.equal(payload.borrowDate, '2026-12-31')
+  assert.equal(payload.returnDate, '2027-01-01')
 })
 
 test('refreshing a draft keeps quantities, updates stock and drops missing items', () => {

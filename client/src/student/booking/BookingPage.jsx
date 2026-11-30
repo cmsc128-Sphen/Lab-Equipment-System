@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { bookingPayload, isUncertainFailure, localDate, recheckErrors, reconcileDraft, validateBooking } from './booking.js'
+import { bookingPayload, isUncertainFailure, manilaToday, recheckErrors, reconcileDraft, validateBooking } from './booking.js'
 import './BookingPage.css'
 
 const PAGE_SIZE = 8
@@ -252,8 +252,8 @@ export default function BookingPage({ initialItems = [], inventory = [], invento
               </div>
               {form.purpose === 'Other' && field('purposeOther', 'Specify purpose', 'text', { maxLength: 500, placeholder: 'e.g. Science fair project' })}
               <div className="booking-dates">
-                {field('borrowDate', 'Borrowing date', 'date', { min: localDate() })}
-                {field('returnDate', 'Return date', 'date', { min: form.borrowDate || localDate() })}
+                {field('borrowDate', 'Borrowing date', 'date', { min: manilaToday() })}
+                {field('returnDate', 'Return date', 'date', { min: form.borrowDate || manilaToday() })}
               </div>
             </div>
           </section>

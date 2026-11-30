@@ -139,6 +139,7 @@ return on/after borrowing, positive whole quantities for `pcs`, at most two
 decimal places for measured units, and quantity no greater than displayed stock. Units stay
 tied to inventory. Confirm precision, dates/timezone, student-ID rules and
 pending-stock behavior with the team before live integration.
+The booking date rules use today in Asia/Manila on every device.
 
 ## Checks without editing shared package scripts
 
