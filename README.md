@@ -13,24 +13,13 @@
 
 ## Current status
 
-The current build connects account access, inventory selection, student booking submission and a read-only staff Pending queue to Supabase. Student submission is connected; approval, disapproval, allocation changes, pickup readiness and booking notification emails are deferred in the live staff queue. The database review function remains available separately, but the current queue API does not call it.
+The current build connects verified account access, password recovery, student inventory and booking submission, My requests and receipts, staff booking decisions and pickup readiness, inventory creation, and guarded stock adjustments to Supabase. Gmail notifications use a durable outbox and duty-based staff assignment.
 
-| Area | Implemented behavior |
-| --- | --- |
-| Registration and login | Users register themselves with an exact `@up.edu.ph` address. Registration creates a student profile automatically; email verification is required before app access. Login, session restoration and logout are connected. |
-| Roles and access | Students access inventory and booking pages. Verified, active `lab_aid` and `admin` accounts access staff review. Backend token checks, stored profile roles and database RLS enforce access. Public registration cannot grant staff or admin roles. |
-| Inventory and item selection | The student inventory page and booking item picker load the saved catalogue through the authenticated API. Search, category and availability filters, pagination and a browser-stored booking cart are available. |
-| Student booking | Students submit a request and its item lines in one database transaction. The server derives ownership from the account and rechecks details, dates, quantities and stock. An unchanged retry uses the same submission key without creating a duplicate. Pending requests do not reserve stock. |
-| Staff booking queue | Staff load saved Pending requests, borrower details, requested quantities and available stock. Search, refresh, loading, empty and failure states are available. The live queue is read-only; its decision endpoint returns `501 BOOKING_DECISIONS_DEFERRED`. |
-| Student request records | Authenticated list and detail API endpoints are available for the student's own requests. A student request-history page is not implemented yet. |
+Student and staff routes are protected through stored roles, API checks and database rules. Public registration creates student accounts only. Stock adjustments preserve operation IDs through retries; item creation and initial-stock audit records are saved atomically. Inventory responses include saved low-stock thresholds and return policies.
 
-The six-table database contains labelled mock records for development. These are saved database fixtures, not a frontend demo fallback; the mock Auth identities are not usable login accounts. Inventory and booking screens use the connected API. No seeder file is used.
+Staff Returns and Records are placeholders. Checkout, full return processing, cancellation/expiry stock release and other lifecycle work remain unfinished. Images and the availability calendar remain deferred. The current review and open findings are in [docs/main2-review.md](docs/main2-review.md).
 
-Live staff approval/disapproval, allocation editing and pickup-readiness actions are deferred. Pickup/checkout recording, return inspection, stock adjustment, student cancellation, inventory management and account-management screens are not implemented yet. Booking decision and reminder emails are not connected; Supabase Auth confirmation emails are a separate flow. Image uploads remain deferred.
-
-Direct application-table writes remain disabled for ordinary accounts, including staff and admins. Registration uses its Auth trigger, and student booking submission uses a guarded database function. The database review function is retained, but staff decisions are disabled in the live API and UI. The backend also exposes health, Supabase reachability and account-check endpoints; unused routes return 404.
-
-Local setup requires both `client/.env` and `server/.env`, with the same Supabase project URL and publishable key, and both development servers running. Email confirmation requires the frontend's return URL to be allowed in Supabase Auth settings. Automated API, client and database checks are included; their results do not establish delivery to a real UP mailbox or a completed pickup-and-return workflow.
+Local setup requires both client and server environment files and both development servers. Automated checks run without live credentials; see [docs/testing.md](docs/testing.md). Passing checks do not establish delivery to a real mailbox or a completed pickup-and-return workflow.
 
 ## Known issues and fixes to track
 
@@ -40,12 +29,14 @@ These findings describe the current checkout. An addressed code path still needs
 | --- | --- | --- |
 | REG-01 | High — open | An unverified signup creates a profile and claims its unique university ID before email verification. Another student's ID can therefore be blocked by an abandoned or malicious signup. Provision the final identity after verification, handle competing claims atomically and define recovery for abandoned registrations. See the [registration trigger](supabase/migrations/20261120121927_up_email_registration.sql). |
 | BOOK-01 | High — open | The cart survives in local storage, but the form and submission key are in session storage. A successful submission with a lost response can be submitted again under a new key after the tab closes. Persist the account-specific draft, form and key together until the outcome is confirmed, reconciled or explicitly discarded. Define logout handling without exposing one account's draft to another. See [draft persistence](client/src/student/booking/StudentBookingRoute.jsx) and [cart storage](client/src/student/inventoryCart.js). |
-| BOOK-02 | Addressed in code — browser verification pending | The earlier confirmation check accepted only Pending responses. The current page accepts a saved reference with a nonempty status and displays the actual status returned on replay. Retain coverage for a lost response followed by staff review and a retry; the existing request must be confirmed without creating another. See [booking confirmation](client/src/student/booking/BookingPage.jsx). |
+| BOOK-02 | Addressed — mocked browser regression passes | A lost submission response followed by an Approved replay confirms the existing request with the same key. The browser suite covers same-tab reload; cross-tab-close persistence remains BOOK-01. |
 | BOOK-03 | Medium — open | Draft reconciliation runs only when `inventory.length` is positive. A successful refresh returning no items leaves stale selections and stock-refresh feedback behind. Track whether inventory has loaded separately from whether it contains items, then reconcile successful empty results too. See [inventory refresh](client/src/student/booking/BookingPage.jsx). |
-| QUEUE-01 | Medium — partly addressed | The server now filters requests to Pending, so historical requests are no longer loaded into the live queue. However, the client still loads the complete Pending queue and rejects totals above 5,000, while the server rejects a request page with more than 10,000 item lines. Move search and pagination to the server and bound or separately page request details so valid large queues remain usable. See the [queue client](client/src/services/adminBookings.js) and [booking API](server/bookings.js). |
+| QUEUE-01 | Addressed — API and browser regressions pass | Staff queue filtering, search, date sorting and pagination run through bounded server pages. Details load separately. Sorting preserves unsaved edits and cannot bypass required conflict refreshes. |
 | BOOK-04 | Medium — open | The form calculates today using the device timezone, while the database uses Asia/Manila. Around midnight, their date validation can disagree. Use Asia/Manila consistently and test devices in other timezones. See [client date validation](client/src/student/booking/booking.js). |
 
-## Next sprint — proposed one-week plan
+## Earlier sprint proposal (historical)
+
+This proposal predates the merged Sprint 4 work. Use Current status and the review document for implemented behavior; keep this section as planning history.
 
 The next sprint prioritizes registration safety and reliable booking submission before expanding stock-changing workflows. The goal is that a verified student can submit once, recover an uncertain submission after reopening the browser, and view the saved request and its current status. Staff should be able to browse the Pending queue without loading every request at once.
 
@@ -67,18 +58,18 @@ Suggested schedule:
 
 The sprint is complete when another member can set up both environment files, register and verify a UP account, submit a booking, recover the same submission after a lost response and tab reopening, and see that request in both the student's records and the staff Pending queue. Automated checks must run consistently, and no test may leave persistent records or stock changes behind. Live confirmation email delivery must be checked separately with a real UP mailbox.
 
-## Follow-up workflows before operational use
+## Earlier workflow proposal (historical)
 
-The earlier pickup-and-return proposal remains follow-up work rather than a promise to complete every workflow in the same week. Staff decisions are currently deferred in the live UI/API, so the operational sequence is:
+The original proposal listed the sequence below. Step 1 is now connected; the remaining lifecycle work still needs implementation.
 
 1. Connect guarded approval/disapproval, allocation editing and pickup readiness, with stale-data and stock checks.
 2. Add cancellation and expiry paths that release reserved stock exactly once. Define which statuses each action accepts.
 3. Record physical pickup/checkout, moving reserved quantities to checked-out stock and recording the actor and ledger movement atomically.
 4. Add return inspection and reconciliation. Start with complete, undamaged returns of reusable equipment; partial, damaged, missing and consumable cases need explicit stock and outstanding-balance rules before those cases are enabled.
 
-Each stock-changing operation needs role and ownership checks, allowed status transitions, concurrent-request protection and safe repeated submissions. Refreshing either page must show the saved state. A request must not be marked closed while returnable items remain outstanding. The current read-only queue avoids new reservations through its API, but the retained database review function and existing reservations still need these lifecycle paths before operational use.
+Each stock-changing operation needs role and ownership checks, allowed status transitions, concurrent-request protection and safe repeated submissions. Refreshing either page must show the saved state. A request must not be marked closed while returnable items remain outstanding. Staff approval now reserves stock, so release, checkout and return paths are necessary before operational use.
 
-Stock adjustments, inventory/account-management screens, booking notification emails and image uploads remain separate backlog work. Submission quotas and browser/CI checks are part of the next sprint above, not substitutes for completing the stock lifecycle.
+Stock adjustments, new-item creation, booking notification emails and browser/CI checks are now connected. Remaining inventory lifecycle and account-management screens, submission quotas and image uploads are separate work.
 
 ## Tech Stack
 
@@ -142,10 +133,10 @@ The unsaved booking cart is stored in browser local storage under a key scoped t
 
 Sign in with an active, verified `admin` or `lab_aid` account and open `/inventory/admin` (`/admin/bookings` redirects there). Student registrations remain students and cannot access this page or its APIs. The disabled mock identities are reference records, not login accounts.
 
-- `GET /api/admin/bookings?page=1` returns 200 Pending requests per page with borrower snapshots, request lines and current available stock. The page loads the complete Pending queue before local search, with a 5,000-request limit. Loading, empty-queue and read-failure states are distinct; use **Refresh bookings** to retry.
-- `POST /api/admin/bookings/:id/decision` is authenticated for staff but returns `501 BOOKING_DECISIONS_DEFERRED`; this sprint's live queue is read-only and cannot approve, disapprove, allocate stock or mark requests ready.
+- `GET /api/admin/bookings?page=1&limit=20` returns a bounded header page. Status filtering, search and date sorting run on the server. `GET /api/admin/bookings/:id` loads the selected request and its items separately.
+- `POST /api/admin/bookings/:id/decision` saves approval, disapproval or readiness through the guarded database function. Approval validates allocations and reserves stock atomically; stale versions require refresh.
 
-[database/admin-bookings.sql](database/admin-bookings.sql) defines the guarded database review function; it is not called by the live queue API while decisions are deferred. The queue uses the authenticated user's Supabase session and does not use a service key.
+The connected review migration extends [database/admin-bookings.sql](database/admin-bookings.sql) with notification events. The queue uses the authenticated user's Supabase session and does not use a service key. The separate Gmail worker uses a server-only secret for outbox processing.
 
 ## Student booking submission
 
@@ -154,7 +145,7 @@ Sign in with an active, verified student account and open `/student/booking`. Th
 - `POST /api/bookings` accepts `submissionKey` (UUID, generated once per draft), `subject`, `purpose`, `borrowDate`, `returnDate` and `items` of `{ inventoryId, quantity }`, with quantities in integer hundredths. Staff accounts receive 403.
 - The `submit_booking` database function saves the request header and its lines in one transaction. The owner, borrower snapshot and Pending status come from the signed-in profile; the client cannot set them.
 - It rechecks the subject and purpose, dates (Asia/Manila calendar day, no past borrowing date, return on or after borrowing), active items and categories, whole `pcs` quantities, duplicates and current available stock. Any failure saves nothing.
-- Pending requests do not reserve stock. The retained database review function can recheck and reserve stock on approval, but that operation is deferred in the live staff API.
+- Pending requests do not reserve stock. Staff approval rechecks and reserves allocated stock through the connected database function.
 - Repeating a submission key returns the request already saved with that key (HTTP 200) instead of saving a second one. A new save returns 201 with `{ id, reference, status: 'Pending', createdAt }`.
 
 [database/student-bookings.sql](database/student-bookings.sql) is additive and is already applied to the connected project. When initializing another project, apply it after the baseline and `admin-bookings.sql`, in the Supabase SQL editor. [database/tests/student-bookings.sql](database/tests/student-bookings.sql) checks permissions, each rejection, no partial saves, the saved header and lines, unchanged stock and key replay. It rolls back all changes and expects the `MOCK-STUDENT-001` and `MOCK-ADMIN-001` fixtures plus at least one active item in stock.
@@ -175,18 +166,16 @@ Sign in with an active, verified student account and open `/student/booking`. Th
 
 ## Checks
 
-Backend health, authentication, inventory and booking API checks, from `server/`:
+From the repository root:
 
 ```bash
-npm test
+npm ci
+npm ci --prefix client
+npm ci --prefix server
+npx playwright install chromium
+npm run check
 ```
 
-Frontend build, catalogue, inventory filter and booking checks, from `client/`:
+The unified command runs client and server tests, isolated database contracts, lint, a production build, and browser regressions. No real credentials or hosted database are needed. Focused commands, coverage, failure diagnostics, and instructions for adding tests are in [docs/testing.md](docs/testing.md).
 
-```bash
-npm run build
-npm run lint
-node --test
-```
-
-[database/tests/admin-bookings.sql](database/tests/admin-bookings.sql) verifies the retained database review function's permissions, stale decisions, allocation validation, reservation accounting, disapproval and pickup readiness. It creates its own temporary Pending requests using the `MOCK-STUDENT-001` and `MOCK-ADMIN-001` accounts and active inventory with stock. It rolls back all test records, stock changes and temporary account verification; existing Pending requests are not required. This database check does not enable decisions in the read-only staff queue.
+The GitHub workflow runs the same checks for pull requests and pushes to `main` and `main2`. It has not run remotely until these changes are committed and pushed.
