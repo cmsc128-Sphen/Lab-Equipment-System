@@ -69,6 +69,9 @@ Props:
   `category` (`equipment` or `chemical`), `unit`, numeric `available`, and optional
   `quantity`. Preserve the mounted form while editing the selection.
 - `inventory`: items for the local add-item dialog, using the same format.
+- `inventoryStatus`: `loading`, `loaded`, or `failed`. A successful load
+  reconciles the draft even when the catalogue is empty. If omitted, a
+  nonempty inventory is treated as loaded.
 - `borrower`: authenticated `{ studentId }` from the profile; the field is always
   read-only and is not sent with the request. Mount only after the profile has loaded.
 - `onDraftChange(items)`: called after every draft change, and with `[]` once a

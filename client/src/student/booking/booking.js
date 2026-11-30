@@ -73,3 +73,14 @@ export function refreshDraft(draft, inventory) {
   }
   return { items, removed }
 }
+
+export function reconcileDraft(form, items, inventory, stockCheck) {
+  const { items: refreshed, removed } = refreshDraft(items, inventory)
+  const removedNote = removed.length ? `No longer available, removed from your request: ${removed.map((item) => item.name).join(', ')}. ` : ''
+  if (!stockCheck) return { items: refreshed, errors: null, failure: removedNote.trim() || null }
+
+  // After a changed-stock rejection, highlight exactly the items that no longer fit current stock.
+  const errors = Object.fromEntries(Object.entries(validateBooking(form, refreshed)).filter(([key]) => key.startsWith('item-')))
+  const failure = `${removedNote}${Object.keys(errors).length ? 'Stock changed for the items below. Lower the quantities, then submit again.' : 'Stock was updated. Check your items, then submit again.'}`
+  return { items: refreshed, errors, failure }
+}

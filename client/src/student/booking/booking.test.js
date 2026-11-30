@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { bookingPayload, isUncertainFailure, recheckErrors, refreshDraft, validateBooking } from './booking.js'
+import { bookingPayload, isUncertainFailure, recheckErrors, reconcileDraft, refreshDraft, validateBooking } from './booking.js'
 import { createRequestSubmitter } from '../../services/bookingRequests.js'
 import { readBookingDraft, writeBookingDraft } from '../inventoryCart.js'
 
@@ -102,6 +102,52 @@ test('refreshing a draft keeps quantities, updates stock and drops missing items
   assert.deepEqual(items, [{ ...inventory[0], quantity: '2' }])
   assert.deepEqual(removed, [chemical])
   assert.ok(validateBooking(form, items, '2026-10-30')['item-beaker'], 'stale quantity is checked against current stock')
+})
+
+test('an empty inventory ends a stock check and removes every draft item', () => {
+  assert.deepEqual(reconcileDraft(form, [equipment, chemical], [], true), {
+    items: [],
+    errors: {},
+    failure: 'No longer available, removed from your request: Beaker, Salt. Stock was updated. Check your items, then submit again.',
+  })
+})
+
+test('an empty inventory outside a stock check only reports the removed items', () => {
+  assert.deepEqual(reconcileDraft(form, [equipment, chemical], [], false), {
+    items: [],
+    errors: null,
+    failure: 'No longer available, removed from your request: Beaker, Salt.',
+  })
+})
+
+test('a stock check reports removed items and quantity errors against live stock', () => {
+  const liveBeaker = { ...equipment, available: 1 }
+  assert.deepEqual(reconcileDraft(form, [equipment, chemical], [liveBeaker], true), {
+    items: [liveBeaker],
+    errors: { 'item-beaker': 'Only 1 pcs currently available.' },
+    failure: 'No longer available, removed from your request: Salt. Stock changed for the items below. Lower the quantities, then submit again.',
+  })
+})
+
+test('reconciling again leaves form values and entered quantity strings intact', () => {
+  const fields = { ...form }
+  const draft = [{ ...equipment, quantity: '02' }, { ...chemical, quantity: '0.25' }]
+  const first = reconcileDraft(fields, draft, [equipment, chemical], true)
+  const retried = reconcileDraft(fields, first.items, [{ ...equipment, available: 4 }, chemical], true)
+
+  assert.deepEqual(fields, form)
+  assert.deepEqual(first.items.map((item) => item.quantity), ['02', '0.25'])
+  assert.deepEqual(retried.items.map((item) => item.quantity), ['02', '0.25'])
+  assert.equal(retried.items[0].available, 4)
+})
+
+test('an unchanged inventory outside a stock check leaves feedback intact', () => {
+  const items = [equipment, chemical]
+  assert.deepEqual(reconcileDraft(form, items, items, false), {
+    items,
+    errors: null,
+    failure: null,
+  })
 })
 
 test('API adapter uses the current access token and returns the confirmed response', async () => {

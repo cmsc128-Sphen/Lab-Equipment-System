@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { bookingPayload, isUncertainFailure, localDate, recheckErrors, refreshDraft, validateBooking } from './booking.js'
+import { bookingPayload, isUncertainFailure, localDate, recheckErrors, reconcileDraft, validateBooking } from './booking.js'
 import './BookingPage.css'
 
 const PAGE_SIZE = 8
@@ -7,6 +7,7 @@ const blankForm = { studentId: '', subject: '', purpose: '', purposeOther: '', b
 const purposes = ['Laboratory experiment', 'Course requirement', 'Thesis', 'Research', 'Other']
 
 /** Inventory: { id, name, category: 'equipment'|'chemical', unit, available, quantity? }.
+ * inventoryStatus is 'loading', 'loaded' or 'failed'; only a successful load reconciles the draft.
  * submitRequest(payload) resolves to { reference, status: 'Pending' } after save.
  * onChooseItems is the inventory-navigation handoff; inventory enables a local picker.
  * onDraftChange(items) receives the draft after every change, and [] once a request is saved.
@@ -16,7 +17,7 @@ const purposes = ['Laboratory experiment', 'Course requirement', 'Thesis', 'Rese
  * draftUnreadable requires discarding the saved draft before starting a new request.
  * onStockChanged() reloads inventory after the server reports changed stock; onSignIn() starts a new sign-in.
  */
-export default function BookingPage({ initialItems = [], inventory = [], inventoryNote = '', draftNote = '', draftUnreadable = false, borrower = {}, savedForm = null, submitRequest, onChooseItems, onDraftChange, onFormChange, onDiscardDraft, onStockChanged, onSignIn, demo = false }) {
+export default function BookingPage({ initialItems = [], inventory = [], inventoryStatus = inventory.length ? 'loaded' : 'loading', inventoryNote = '', draftNote = '', draftUnreadable = false, borrower = {}, savedForm = null, submitRequest, onChooseItems, onDraftChange, onFormChange, onDiscardDraft, onStockChanged, onSignIn, demo = false }) {
   const [form, setForm] = useState({ ...blankForm, ...savedForm?.form, studentId: borrower.studentId ?? '' })
   const [items, setItems] = useState(() => initialItems.map((item) => ({ ...item, quantity: String(item.quantity ?? 1) })))
   const [errors, setErrors] = useState({})
@@ -43,18 +44,17 @@ export default function BookingPage({ initialItems = [], inventory = [], invento
   const [refreshedFrom, setRefreshedFrom] = useState(null)
 
   // Refresh stock, names and units from inventory once it loads; availability stays advisory until the server checks it.
-  if (!attempt && inventory.length && inventory !== refreshedFrom) {
+  if (!attempt && inventoryStatus === 'loaded' && inventory !== refreshedFrom) {
     setRefreshedFrom(inventory)
-    const { items: refreshed, removed } = refreshDraft(items, inventory)
+    const { items: refreshed, errors: refreshedErrors, failure: refreshFailure } = reconcileDraft(form, items, inventory, stockCheck)
     setItems(refreshed)
-    const removedNote = removed.length ? `No longer available, removed from your request: ${removed.map((item) => item.name).join(', ')}. ` : ''
-    if (stockCheck) {
-      // After a changed-stock rejection, highlight exactly the items that no longer fit current stock.
-      setStockCheck(false)
-      const itemErrors = Object.fromEntries(Object.entries(validateBooking(form, refreshed)).filter(([key]) => key.startsWith('item-')))
-      setErrors(itemErrors)
-      setFailure(`${removedNote}${Object.keys(itemErrors).length ? 'Stock changed for the items below. Lower the quantities, then submit again.' : 'Stock was updated. Check your items, then submit again.'}`)
-    } else if (removedNote) setFailure(removedNote.trim())
+    if (refreshedErrors !== null) setErrors(refreshedErrors)
+    if (refreshFailure !== null) setFailure(refreshFailure)
+    if (stockCheck) setStockCheck(false)
+  } else if (stockCheck && inventoryStatus === 'failed') {
+    setStockCheck(false)
+    // An older stock check must not replace feedback for an unresolved submission.
+    if (!attempt) setFailure("We couldn't load current stock, so your items were not changed. Your entries are still here. Submit again to retry, or reload the page.")
   }
 
   useEffect(() => {

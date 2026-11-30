@@ -49,6 +49,7 @@ function StudentBookingContent({ profile, signOut }) {
     // Blocked or missing storage throws browser text; show the actionable note instead.
     const [draftNote, setDraftNote] = useState(draft.error && !draftUnreadable ? SAVE_DRAFT_NOTE : '')
     const [inventoryVersion, setInventoryVersion] = useState(0)
+    const [inventoryStatus, setInventoryStatus] = useState('loading')
 
     const saveForm = useCallback((form, submissionKey, attempt) => {
         if (draftUnreadable) return false
@@ -73,7 +74,11 @@ function StudentBookingContent({ profile, signOut }) {
     }, [draftUnreadable, profile.id])
 
     const reloadInventory = useCallback(
-        () => setInventoryVersion((version) => version + 1),
+        () => {
+            // Mark the retry before the booking page can see the previous failure.
+            setInventoryStatus('loading')
+            setInventoryVersion((version) => version + 1)
+        },
         []
     )
 
@@ -141,6 +146,7 @@ function StudentBookingContent({ profile, signOut }) {
                 if (!active) return
 
                 setInventory(items.map(toBookingItem))
+                setInventoryStatus('loaded')
                 setInventoryNote(
                     items.length
                         ? ''
@@ -148,7 +154,10 @@ function StudentBookingContent({ profile, signOut }) {
                 )
             })
             .catch((error) => {
-                if (active) setInventoryNote(error.message)
+                if (!active) return
+
+                setInventoryNote(error.message)
+                setInventoryStatus('failed')
             })
 
         return () => {
@@ -181,6 +190,7 @@ function StudentBookingContent({ profile, signOut }) {
                 draftUnreadable={draftUnreadable}
                 draftNote={[cartError, draftUnreadable && draft.error, draftNote].filter(Boolean).join(' ')}
                 inventory={inventory}
+                inventoryStatus={inventoryStatus}
                 inventoryNote={inventoryNote}
             />
         </div>
