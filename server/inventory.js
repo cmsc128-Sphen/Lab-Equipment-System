@@ -237,6 +237,155 @@ function createInventoryRouter(authenticate = createAuthenticationMiddleware()) 
         }
     });
 
+    router.get('/admin/categories', authenticate, requireRoles('lab_aid', 'admin'), async (request, response) => {
+        try {
+            const { data, error } = await request.auth.supabase
+                .from('categories')
+                .select('id, name, type, sort_order, is_active')
+                .eq('is_active', true)
+                .order('sort_order')
+                .order('name')
+                .abortSignal(AbortSignal.timeout(10000));
+
+            if (error || !Array.isArray(data)) {
+                throw new Error('Categories could not be retrieved.');
+            }
+
+            return response.json({
+                categories: data.map((row) => ({
+                    id: row.id,
+                    name: row.name,
+                    type: row.type,
+                })),
+            });
+        } catch {
+            console.error('[ERROR] admin_categories.fetch_failed nextAction=return_error');
+            return response.status(503).json({
+                error: { code: 'CATEGORIES_UNAVAILABLE', message: 'Unable to load categories. Please try again.' },
+            });
+        }
+    });
+
+    router.post('/admin/inventory', authenticate, requireRoles('lab_aid', 'admin'), async (request, response) => {
+        const {
+            code,
+            name,
+            specification = '',
+            type,
+            categoryId,
+            unit,
+            returnPolicy,
+            location = '',
+            initialStock = 0,
+            lowStockThreshold = 0,
+            reason = 'Initial inventory entry',
+        } = request.body ?? {};
+
+        const trimmedCode = typeof code === 'string' ? code.trim().toUpperCase() : '';
+        const trimmedName = typeof name === 'string' ? name.trim() : '';
+        const trimmedLocation = typeof location === 'string' ? location.trim() : '';
+        const trimmedSpec = typeof specification === 'string' ? specification.trim() : '';
+        const trimmedReason = typeof reason === 'string' ? reason.trim() : '';
+
+        if (!/^[A-Z0-9][A-Z0-9-]{0,49}$/.test(trimmedCode)) {
+            return response.status(400).json({
+                error: { code: 'INVALID_CODE', message: 'Code must be 1–50 uppercase letters, numbers, or hyphens.' },
+            });
+        }
+
+        if (trimmedName.length < 1 || trimmedName.length > 200) {
+            return response.status(400).json({
+                error: { code: 'INVALID_NAME', message: 'Name is required (1–200 characters).' },
+            });
+        }
+
+        if (!['equipment', 'chemical', 'disposable'].includes(type)) {
+            return response.status(400).json({
+                error: { code: 'INVALID_TYPE', message: 'Type must be equipment, chemical, or disposable.' },
+            });
+        }
+
+        if (typeof categoryId !== 'string' || !categoryId.trim()) {
+            return response.status(400).json({
+                error: { code: 'INVALID_CATEGORY', message: 'Category is required.' },
+            });
+        }
+
+        if (!['pcs', 'mL', 'L', 'mg', 'g', 'kg'].includes(unit)) {
+            return response.status(400).json({
+                error: { code: 'INVALID_UNIT', message: 'Invalid unit.' },
+            });
+        }
+
+        if (type !== 'chemical' && unit !== 'pcs') {
+            return response.status(400).json({
+                error: { code: 'INCONSISTENT_UNIT', message: 'Equipment and disposable items must use pcs.' },
+            });
+        }
+
+        if (!['reusable', 'consumable_reconcile', 'no_return'].includes(returnPolicy)) {
+            return response.status(400).json({
+                error: { code: 'INVALID_RETURN_POLICY', message: 'Invalid return policy.' },
+            });
+        }
+
+        if (!Number.isSafeInteger(initialStock) || initialStock < 0) {
+            return response.status(400).json({
+                error: { code: 'INVALID_INITIAL_STOCK', message: 'Initial stock must be a non-negative integer in hundredths.' },
+            });
+        }
+
+        if (unit === 'pcs' && initialStock % 100 !== 0) {
+            return response.status(400).json({
+                error: { code: 'WHOLE_PIECES_ONLY', message: 'Whole pieces only for pcs items.' },
+            });
+        }
+
+        if (!Number.isSafeInteger(lowStockThreshold) || lowStockThreshold < 0) {
+            return response.status(400).json({
+                error: { code: 'INVALID_THRESHOLD', message: 'Low-stock threshold must be non-negative.' },
+            });
+        }
+
+        try {
+            const { data, error } = await request.auth.supabase.rpc('create_inventory_item', {
+                p_code: trimmedCode,
+                p_name: trimmedName,
+                p_specification: trimmedSpec,
+                p_type: type,
+                p_category_id: categoryId.trim(),
+                p_unit: unit,
+                p_return_policy: returnPolicy,
+                p_location: trimmedLocation,
+                p_initial_stock: initialStock,
+                p_low_stock_threshold: lowStockThreshold,
+                p_reason: trimmedReason || 'Initial inventory entry',
+            });
+
+            if (error) {
+                const message = error.message ?? '';
+                if (message.includes('DUPLICATE_CODE') || error.code === '23505') {
+                    return response.status(409).json({
+                        error: { code: 'DUPLICATE_CODE', message: `Item code "${trimmedCode}" already exists.` },
+                    });
+                }
+                if (message.includes('INVALID_CATEGORY_TYPE') || error.code === '23503') {
+                    return response.status(400).json({
+                        error: { code: 'INVALID_CATEGORY_TYPE', message: 'Selected category does not match the item type.' },
+                    });
+                }
+                throw error;
+            }
+
+            return response.status(201).json({ ok: true, item: data });
+        } catch (err) {
+            console.error('[ERROR] admin_inventory.create_failed', err?.message ?? err);
+            return response.status(500).json({
+                error: { code: 'CREATE_FAILED', message: 'Unable to create inventory item. Please try again.' },
+            });
+        }
+    });
+
     return router;
 }
 

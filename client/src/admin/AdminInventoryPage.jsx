@@ -288,6 +288,267 @@ function AdjustStockModal({ item, onClose, onSuccess }) {
   )
 }
 
+const UNIT_OPTIONS = {
+  equipment: ['pcs'],
+  disposable: ['pcs'],
+  chemical: ['mL', 'L', 'mg', 'g', 'kg'],
+}
+
+const DEFAULT_RETURN_POLICY = {
+  equipment: 'reusable',
+  chemical: 'consumable_reconcile',
+  disposable: 'no_return',
+}
+
+function hasValidPrecision(valueText, isPcs) {
+  if (valueText.trim() === '') return false
+  const num = Number(valueText)
+  if (!Number.isFinite(num) || num < 0) return false
+  if (isPcs) return /^\d+$/.test(valueText.trim())
+  return /^\d+(\.\d{1,2})?$/.test(valueText.trim())
+}
+
+function AddItemModal({ onClose, onSuccess }) {
+  const [categories, setCategories] = useState([])
+  const [catError, setCatError] = useState('')
+  const [code, setCode] = useState('')
+  const [name, setName] = useState('')
+  const [type, setType] = useState('equipment')
+  const [categoryId, setCategoryId] = useState('')
+  const [unit, setUnit] = useState('pcs')
+  const [returnPolicy, setReturnPolicy] = useState('reusable')
+  const [location, setLocation] = useState('')
+  const [specification, setSpecification] = useState('')
+  const [initialStockInput, setInitialStockInput] = useState('0')
+  const [thresholdInput, setThresholdInput] = useState('0')
+  const [reason, setReason] = useState('Initial inventory entry')
+  const [submitting, setSubmitting] = useState(false)
+  const [submitError, setSubmitError] = useState('')
+
+  useEffect(() => {
+    const controller = new AbortController()
+    inventoryClient.loadCategories({ signal: controller.signal })
+      .then((list) => {
+        if (controller.signal.aborted) return
+        setCategories(list)
+        const firstMatch = list.find((c) => c.type === 'equipment')
+        if (firstMatch) setCategoryId(firstMatch.id)
+      })
+      .catch((err) => {
+        if (!controller.signal.aborted) setCatError(err.message)
+      })
+    return () => controller.abort()
+  }, [])
+
+  const matchingCategories = categories.filter((c) => c.type === type)
+
+  function handleTypeChange(nextType) {
+    setType(nextType)
+    setUnit(UNIT_OPTIONS[nextType][0])
+    setReturnPolicy(DEFAULT_RETURN_POLICY[nextType])
+    const firstMatch = categories.find((c) => c.type === nextType)
+    setCategoryId(firstMatch ? firstMatch.id : '')
+  }
+
+  const normalizedCode = code.trim().toUpperCase()
+  const validCode = /^[A-Z0-9][A-Z0-9-]{0,49}$/.test(normalizedCode)
+  const validName = name.trim().length >= 1 && name.trim().length <= 200
+  const isPcs = unit === 'pcs'
+  const validInitialStock = hasValidPrecision(initialStockInput, isPcs)
+  const validThreshold = hasValidPrecision(thresholdInput, isPcs)
+  const canSubmit = validCode && validName && Boolean(categoryId) && validInitialStock && validThreshold && !submitting
+
+  async function handleSubmit(e) {
+    e.preventDefault()
+    if (!canSubmit) return
+    setSubmitting(true)
+    setSubmitError('')
+
+    try {
+      await inventoryClient.createItem({
+        code: normalizedCode,
+        name: name.trim(),
+        specification: specification.trim(),
+        type,
+        categoryId,
+        unit,
+        returnPolicy,
+        location: location.trim(),
+        initialStock: Math.round(Number(initialStockInput) * 100),
+        lowStockThreshold: Math.round(Number(thresholdInput) * 100),
+        reason: reason.trim() || 'Initial inventory entry',
+      })
+      onSuccess()
+    } catch (err) {
+      setSubmitError(err.message || 'Unable to create inventory item.')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  return (
+    <div className="ai-modal-backdrop" role="presentation" onClick={(e) => { if (e.target === e.currentTarget && !submitting) onClose() }}>
+      <div className="ai-modal" role="dialog" aria-modal="true" aria-labelledby="ai-add-title">
+        <h2 id="ai-add-title">Add inventory item</h2>
+        <p className="ai-modal-meta">Create a new catalogue entry. Image uploads are disabled.</p>
+
+        {(submitError || catError) && (
+          <div className="ai-modal-banner ai-modal-banner-error" role="alert">
+            {submitError || catError}
+          </div>
+        )}
+
+        <form className="ai-modal-fields" onSubmit={handleSubmit}>
+          <div className="ai-modal-row">
+            <label className="ai-field">
+              <span>Item code</span>
+              <input
+                type="text"
+                value={code}
+                onChange={(e) => setCode(e.target.value.toUpperCase())}
+                placeholder="e.g. LES-BEAKER-250ML"
+                maxLength={50}
+                disabled={submitting}
+                required
+              />
+              <small>Uppercase letters, numbers, hyphens.</small>
+            </label>
+
+            <label className="ai-field">
+              <span>Item name</span>
+              <input
+                type="text"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="e.g. Beaker, 250 mL"
+                maxLength={200}
+                disabled={submitting}
+                required
+              />
+            </label>
+          </div>
+
+          <div className="ai-modal-row">
+            <label className="ai-field">
+              <span>Type</span>
+              <select value={type} onChange={(e) => handleTypeChange(e.target.value)} disabled={submitting}>
+                <option value="equipment">Equipment</option>
+                <option value="chemical">Chemical</option>
+                <option value="disposable">Disposable</option>
+              </select>
+            </label>
+
+            <label className="ai-field">
+              <span>Category</span>
+              <select value={categoryId} onChange={(e) => setCategoryId(e.target.value)} disabled={submitting || !matchingCategories.length} required>
+                {matchingCategories.length === 0 && <option value="">No categories for {type}</option>}
+                {matchingCategories.map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          <div className="ai-modal-row">
+            <label className="ai-field">
+              <span>Unit</span>
+              <select value={unit} onChange={(e) => setUnit(e.target.value)} disabled={submitting || type !== 'chemical'}>
+                {UNIT_OPTIONS[type].map((u) => (
+                  <option key={u} value={u}>{u}</option>
+                ))}
+              </select>
+            </label>
+
+            <label className="ai-field">
+              <span>Return policy</span>
+              <select value={returnPolicy} onChange={(e) => setReturnPolicy(e.target.value)} disabled={submitting}>
+                <option value="reusable">Reusable</option>
+                <option value="consumable_reconcile">Consumable (reconcile)</option>
+                <option value="no_return">No return</option>
+              </select>
+            </label>
+          </div>
+
+          <div className="ai-modal-row">
+            <label className="ai-field">
+              <span>Initial stock ({unit})</span>
+              <input
+                type="number"
+                min="0"
+                step={isPcs ? '1' : '0.01'}
+                value={initialStockInput}
+                onChange={(e) => setInitialStockInput(e.target.value)}
+                disabled={submitting}
+                required
+              />
+              <small>{isPcs ? 'Whole pieces only.' : 'Up to 2 decimal places.'}</small>
+            </label>
+
+            <label className="ai-field">
+              <span>Low-stock threshold ({unit})</span>
+              <input
+                type="number"
+                min="0"
+                step={isPcs ? '1' : '0.01'}
+                value={thresholdInput}
+                onChange={(e) => setThresholdInput(e.target.value)}
+                disabled={submitting}
+                required
+              />
+            </label>
+          </div>
+
+          <div className="ai-modal-row">
+            <label className="ai-field">
+              <span>Location</span>
+              <input
+                type="text"
+                value={location}
+                onChange={(e) => setLocation(e.target.value)}
+                placeholder="e.g. Cabinet A-3"
+                maxLength={200}
+                disabled={submitting}
+              />
+            </label>
+
+            <label className="ai-field">
+              <span>Specification</span>
+              <input
+                type="text"
+                value={specification}
+                onChange={(e) => setSpecification(e.target.value)}
+                placeholder="Optional details"
+                maxLength={1000}
+                disabled={submitting}
+              />
+            </label>
+          </div>
+
+          {Number(initialStockInput) > 0 && (
+            <label className="ai-field">
+              <span>Initial stock reason</span>
+              <input
+                type="text"
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                maxLength={2000}
+                disabled={submitting}
+              />
+            </label>
+          )}
+
+          <div className="ai-modal-actions">
+            <button className="ai-button" type="button" onClick={onClose} disabled={submitting}>Cancel</button>
+            <button className="ai-button ai-add" type="submit" disabled={!canSubmit}>
+              {submitting ? 'Saving...' : 'Create item'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  )
+}
+
 function AdminInventoryPage() {
   const [items, setItems] = useState([])
   const [loading, setLoading] = useState(true)
@@ -295,6 +556,7 @@ function AdminInventoryPage() {
   const [truncated, setTruncated] = useState(false)
   const [refreshVersion, setRefreshVersion] = useState(0)
   const [adjustItem, setAdjustItem] = useState(null)
+  const [showAddModal, setShowAddModal] = useState(false)
   const [query, setQuery] = useState('')
   const [type, setType] = useState('All')
   const [status, setStatus] = useState('All')
@@ -387,8 +649,7 @@ function AdminInventoryPage() {
         </label>
         <button
           className="ai-button ai-add"
-          disabled
-          title="Adding items is built in S4-21"
+          onClick={() => setShowAddModal(true)}
           type="button"
         >
           Add inventory item
@@ -531,6 +792,16 @@ function AdminInventoryPage() {
           onClose={() => setAdjustItem(null)}
           onSuccess={() => {
             setAdjustItem(null)
+            setRefreshVersion((version) => version + 1)
+          }}
+        />
+      )}
+
+      {showAddModal && (
+        <AddItemModal
+          onClose={() => setShowAddModal(false)}
+          onSuccess={() => {
+            setShowAddModal(false)
             setRefreshVersion((version) => version + 1)
           }}
         />
