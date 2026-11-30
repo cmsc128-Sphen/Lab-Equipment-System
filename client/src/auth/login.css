@@ -4,25 +4,6 @@
     background: #f4f6f4;
 }
 
-.login-header {
-    display: flex;
-    align-items: center;
-    gap: 16px;
-    min-height: 80px;
-    padding: 16px 32px;
-    color: #fff;
-    background: #294438;
-}
-
-.login-header img {
-    width: 44px;
-    height: 44px;
-    object-fit: contain;
-    padding: 2px;
-    border-radius: 4px;
-    background: #fff;
-}
-
 .login-main {
     display: flex;
     justify-content: center;
@@ -205,10 +186,6 @@
 }
 
 @media (max-width: 480px) {
-    .login-header {
-        padding: 16px 20px;
-    }
-
     .login-main {
         padding: 32px 16px;
     }

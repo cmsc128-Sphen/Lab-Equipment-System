@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 
-import { Link, NavLink, useLocation } from 'react-router'
+import { NavLink, useLocation } from 'react-router'
 
 import { useAuth } from '../auth/AuthContext.js'
 
 import StaffDutyButton from './StaffDutyButton.jsx'
 
-import departmentMark from '../student/booking/assets/department-mark.png'
+import HeaderBrand from './HeaderBrand.jsx'
 
 export default function PageNavigation() {
     const { pathname } = useLocation()
@@ -47,13 +47,7 @@ export default function PageNavigation() {
 
     return (
         <header className="page-navigation">
-            <Link className="page-navigation-brand" to="/inventory">
-                <span className="page-navigation-mark" aria-hidden="true">
-                    <img className="page-navigation-mark-circle" src="/images/header/logo-circle.svg" alt="" />
-                    <img className="page-navigation-logo" src={departmentMark} width="56" height="56" alt="" />
-                </span>
-                <span>Lab Equipment System</span>
-            </Link>
+            <HeaderBrand />
             <nav className="page-navigation-links" aria-label="Main navigation">
                 {profile.role === 'student' ? (
                     <>
@@ -74,7 +68,9 @@ export default function PageNavigation() {
             {['admin', 'lab_aid'].includes(profile.role) && (
                 <StaffDutyButton key={profile.id} profile={profile} />
             )}
-            {profile.role === 'student' && <span className="page-navigation-role">Student</span>}
+            <span className="page-navigation-role">
+                {profile.role === 'student' ? 'Student' : profile.role === 'admin' ? 'Admin' : 'Lab aide'}
+            </span>
             <details
                 className="page-navigation-account"
                 ref={accountDropdown}
@@ -90,7 +86,7 @@ export default function PageNavigation() {
                     <img src="/images/header/user-round.svg" alt="" />
                     <span className="page-navigation-account-name">
                         <strong>{profile.first_name} {profile.last_name}</strong>
-                        {profile.role === 'student' && <small>{profile.id_number}</small>}
+                        {profile.id_number && <small>{profile.id_number}</small>}
                     </span>
                     <img className="page-navigation-chevron" src="/images/header/chevron-down.svg" alt="" />
                 </summary>

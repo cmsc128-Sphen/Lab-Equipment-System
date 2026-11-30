@@ -6,7 +6,7 @@ import { getSupabase } from './supabase.js'
 import { hasRecoveryUrlError, setRecoveredPassword } from './passwordRecovery.js'
 import { useAuth } from './AuthContext.js'
 
-import departmentMark from '../student/booking/assets/department-mark.png'
+import HeaderBrand from '../components/HeaderBrand.jsx'
 
 import './login.css'
 
@@ -188,9 +188,8 @@ export default function ResetPasswordPage() {
 
     return (
         <div className="login-page">
-            <header className="login-header">
-                <img src={departmentMark} alt="" />
-                <strong>Lab Equipment System</strong>
+            <header className="page-navigation">
+                <HeaderBrand to="/login" />
             </header>
             <main className="login-main">
                 <section className="login-panel" aria-labelledby="reset-password-title">

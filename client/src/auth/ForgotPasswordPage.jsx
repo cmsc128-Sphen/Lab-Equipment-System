@@ -4,7 +4,7 @@ import { Link } from 'react-router'
 
 import { sendPasswordRecovery } from './passwordRecovery.js'
 
-import departmentMark from '../student/booking/assets/department-mark.png'
+import HeaderBrand from '../components/HeaderBrand.jsx'
 
 import './login.css'
 
@@ -39,9 +39,8 @@ export default function ForgotPasswordPage() {
 
     return (
         <div className="login-page">
-            <header className="login-header">
-                <img src={departmentMark} alt="" />
-                <strong>Lab Equipment System</strong>
+            <header className="page-navigation">
+                <HeaderBrand to="/login" />
             </header>
             <main className="login-main">
                 <section className="login-panel" aria-labelledby="forgot-password-title">

@@ -6,7 +6,7 @@ import { useAuth } from './AuthContext.js'
 
 import { loginDestination } from './loginDestination.js'
 
-import departmentMark from '../student/booking/assets/department-mark.png'
+import HeaderBrand from '../components/HeaderBrand.jsx'
 
 import './login.css'
 
@@ -67,9 +67,8 @@ export default function LoginPage() {
 
     return (
         <div className="login-page">
-            <header className="login-header">
-                <img src={departmentMark} alt="" />
-                <strong>Lab Equipment System</strong>
+            <header className="page-navigation">
+                <HeaderBrand to="/login" />
             </header>
             <main className="login-main">
                 <section className="login-panel" aria-labelledby="login-title">

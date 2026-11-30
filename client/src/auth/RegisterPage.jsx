@@ -8,7 +8,7 @@ import { homeForRole } from './roles.js'
 
 import { registerAccount, validateRegistration } from './registration.js'
 
-import departmentMark from '../student/booking/assets/department-mark.png'
+import HeaderBrand from '../components/HeaderBrand.jsx'
 
 import './login.css'
 
@@ -107,9 +107,8 @@ export default function RegisterPage() {
 
     return (
         <div className="login-page">
-            <header className="login-header">
-                <img src={departmentMark} alt="" />
-                <strong>Lab Equipment System</strong>
+            <header className="page-navigation">
+                <HeaderBrand to="/login" />
             </header>
             <main className="login-main register-main">
                 <section className="login-panel register-panel" aria-labelledby="register-title">
