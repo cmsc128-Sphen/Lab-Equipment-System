@@ -1,16 +1,18 @@
 import { useRef, useState } from 'react'
 
-import { Link, Navigate } from 'react-router'
+import { Link, Navigate, useLocation } from 'react-router'
 
 import { useAuth } from './AuthContext.js'
 
-import { homeForRole } from './roles.js'
+import { loginDestination } from './loginDestination.js'
 
 import departmentMark from '../student/booking/assets/department-mark.png'
 
 import './login.css'
 
 export default function LoginPage() {
+    const location = useLocation()
+
     const { profile, session, loading, error, signIn, signOut, retryProfile } = useAuth()
 
     const [email, setEmail] = useState('')
@@ -24,7 +26,7 @@ export default function LoginPage() {
     const inFlight = useRef(false)
 
     if (profile) {
-        return <Navigate to={homeForRole(profile.role)} replace />
+        return <Navigate to={loginDestination(profile.role, location.state?.from)} replace />
     }
 
     async function submit(event) {

@@ -167,6 +167,66 @@
   background-color: var(--ad-surface);
 }
 
+:where(.admin-page) .sort-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 13px 8px;
+  border-bottom: 1px solid var(--ad-line-soft);
+  background: var(--ad-canvas);
+  font-size: 9px;
+}
+
+:where(.admin-page) .sort-field {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ad-muted);
+  font-size: 9px;
+  font-weight: 500;
+  min-width: 0;
+  flex: 1;
+}
+
+:where(.admin-page) .sort-field span {
+  flex-shrink: 0;
+  color: var(--ad-muted);
+}
+
+:where(.admin-page) .sort-field select {
+  height: 22px;
+  width: 100%;
+  min-width: 0;
+  padding: 0 6px;
+  color: var(--ad-ink);
+  background-color: var(--ad-surface);
+  border: 1px solid var(--ad-line);
+  border-radius: 4px;
+  font-size: 9px;
+  cursor: pointer;
+}
+
+:where(.admin-page) .sort-direction-button {
+  height: 22px;
+  flex-shrink: 0;
+  padding: 0 8px;
+  color: var(--ad-primary);
+  background: var(--ad-surface);
+  border: 1px solid var(--ad-line);
+  border-radius: 4px;
+  font-size: 9px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+:where(.admin-page) .sort-direction-button:hover {
+  background: var(--ad-primary-soft);
+  border-color: var(--ad-primary-line);
+}
+
 :where(.admin-page) .booking-rows {
   flex: 1;
   overflow-y: auto;

@@ -18,7 +18,13 @@ import AdminInventoryRoute from './admin/AdminInventoryRoute.jsx'
 
 import PageNavigation from './components/PageNavigation.jsx'
 
+import StaffDeferredPage from './components/StaffDeferredPage.jsx'
+
 import StudentBookingRoute from './student/booking/StudentBookingRoute.jsx'
+
+import StudentHome from './student/home/StudentHome.jsx'
+
+import StudentRequests from './student/home/StudentRequests.jsx'
 
 import InventoryPage from './student/inventory/InventoryPage.jsx'
 
@@ -40,6 +46,12 @@ function StudentInventoryRoute() {
     )
 }
 
+function StudentHomeRoute() {
+    const { profile } = useAuth()
+
+    return <StudentHome key={profile.id} profile={profile} />
+}
+
 export function AppRoutes() {
     return (
         <>
@@ -51,8 +63,11 @@ export function AppRoutes() {
                     <Route path="/" element={<AccountHome />} />
                     <Route path="/inventory" element={<AccountHome />} />
                     <Route element={<RequireAuth roles={['student']} />}>
+                        <Route path="/student/home" element={<StudentHomeRoute />} />
                         <Route path="/inventory/students" element={<StudentInventoryRoute />} />
                         <Route path="/student/booking" element={<StudentBookingRoute />} />
+                        <Route path="/student/requests" element={<StudentRequests />} />
+                        <Route path="/student/requests/:requestId" element={<StudentRequests />} />
                     </Route>
                     <Route element={<RequireAuth roles={['lab_aid', 'admin']} />}>
                         <Route path="/inventory/admin" element={
@@ -61,6 +76,20 @@ export function AppRoutes() {
                         <Route path="/admin/bookings" element={<Navigate to="/inventory/admin" replace />} />
                         <Route path="/inventory/admin/items" element={<AdminInventoryRoute />} />
                         <Route path="/staff/inventory" element={<Navigate to="/inventory/admin/items" replace />} />
+                        <Route path="/staff/returns" element={
+                            <StaffDeferredPage
+                                title="Returns"
+                                task="S4-26–S4-32"
+                                description="Staff return intake, inspection, and stock reconciliation are not available yet."
+                            />
+                        } />
+                        <Route path="/staff/records" element={
+                            <StaffDeferredPage
+                                title="Records"
+                                task="S4-33"
+                                description="Searchable staff booking and return history is not available yet."
+                            />
+                        } />
                     </Route>
                 </Route>
                 <Route path="*" element={
