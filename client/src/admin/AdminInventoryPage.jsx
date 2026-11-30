@@ -1,0 +1,604 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+
+import { getIdToken } from '../auth/getIdToken.js'
+
+import { useAuth } from '../auth/AuthContext.js'
+
+import { clearAdjustmentDraft, readAdjustmentDraft, saveAdjustmentDraft } from '../services/inventoryAdjustmentDraft.js'
+
+import { createAdminInventoryClient } from '../services/adminInventory.js'
+
+import { getInventoryState } from '../student/inventory/inventoryState.js'
+
+import {
+  filterAdminItems,
+  formatQuantity,
+  getItemStatus,
+  isReturnable,
+  itemStatuses,
+  pageNumbers,
+  paginate,
+  rowAction,
+  statusLabels,
+} from './adminInventoryFilters.js'
+
+import './adminInventory.css'
+
+const PAGE_SIZE = 10
+
+const inventoryClient = createAdminInventoryClient({ getAccessToken: getIdToken })
+
+const capitalize = (value) => value.charAt(0).toUpperCase() + value.slice(1)
+
+function StatusPill({ status }) {
+  return (
+    <span className={`ai-status ai-status-${status.replaceAll('_', '-')}`}>
+      <span aria-hidden="true">ⓘ</span> {statusLabels[status]}
+    </span>
+  )
+}
+
+function Balance({ label, value, tone }) {
+  return (
+    <div className={`ai-balance ${tone ?? ''}`}>
+      <span>{label}</span>
+      <strong>{value}</strong>
+    </div>
+  )
+}
+
+function ItemDetail({ item, onClose }) {
+  const { available, reserved, checkedOut, unusable } = item.stock
+  const total = available + reserved + checkedOut + unusable
+  const show = (amount) => formatQuantity(amount, item.quantityScale, item.unit)
+
+  return (
+    <section aria-label="Selected item details" className="ai-detail">
+      <div className="ai-detail-heading">
+        <div>
+          <h2>{item.name}</h2>
+          <p>{item.code}</p>
+        </div>
+        <div className="ai-detail-side">
+          <StatusPill status={getItemStatus(item)} />
+          <button className="ai-action" onClick={onClose} type="button">Close</button>
+        </div>
+      </div>
+
+      <div className="ai-balances">
+        <Balance label="Good, available" value={show(available)} />
+        <Balance label="Reserved" value={show(reserved)} />
+        <Balance label="Borrowed" value={isReturnable(item) ? show(checkedOut) : 'Not returnable'} />
+        <Balance label="Damaged" tone={unusable > 0 ? 'ai-balance-damaged' : ''} value={show(unusable)} />
+        <Balance label="Total on record" value={show(total)} />
+      </div>
+
+      {item.isActive && (
+        <p className="ai-student-note">
+          Students can borrow up to <strong>{show(available)}</strong>. Reserved, borrowed and damaged
+          units are never offered to students.
+        </p>
+      )}
+
+      <dl className="ai-facts">
+        <div><dt>Category</dt><dd>{item.categoryName}</dd></div>
+        <div><dt>Type</dt><dd>{item.type}</dd></div>
+        <div><dt>Unit</dt><dd>{item.unit}</dd></div>
+        <div><dt>Low-stock threshold</dt><dd>{show(item.lowStockThreshold)}</dd></div>
+        <div><dt>Catalogue state</dt><dd>{item.isActive ? 'Active' : 'Retired'}</dd></div>
+      </dl>
+
+      <div className="ai-incidents">
+        <h3>Damage incidents</h3>
+        <p>Not connected yet. Incident history will come from the return-inspection work (S4-27 and S4-29).</p>
+      </div>
+    </section>
+  )
+}
+
+function AdjustStockModal({ item, onClose, onSuccess }) {
+  const { profile } = useAuth()
+
+  const [saved] = useState(() => {
+    try {
+      return { draft: readAdjustmentDraft(profile.id, item.id), error: '' }
+    } catch {
+      return { draft: null, error: 'Saved adjustment could not be read. Reconcile its outcome before making another change.' }
+    }
+  })
+
+  const intent = useRef(saved.draft)
+
+  const inFlight = useRef(false)
+
+  const [uncertain, setUncertain] = useState(Boolean(saved.draft))
+
+  const [liveItem, setLiveItem] = useState(item)
+  const [adjustmentType, setAdjustmentType] = useState(saved.draft?.adjustmentType ?? 'add')
+  const [quantityInput, setQuantityInput] = useState(saved.draft ? String(saved.draft.quantity / item.quantityScale) : '')
+  const [reason, setReason] = useState(saved.draft?.reason ?? '')
+  const [step, setStep] = useState(saved.draft ? 'review' : 'edit') // 'edit' | 'review' | 'conflict'
+  const [submitting, setSubmitting] = useState(false)
+  const [submitError, setSubmitError] = useState(saved.error)
+
+  const show = (amount) => formatQuantity(amount, liveItem.quantityScale, liveItem.unit)
+  const parsedQty = Number(quantityInput)
+  const isWholePcs = liveItem.unit !== 'pcs' || Number.isInteger(parsedQty)
+  const validNumber = /^(?:\d+)(?:\.\d{1,2})?$/.test(quantityInput.trim()) && Number.isFinite(parsedQty)
+    && parsedQty > 0 && isWholePcs && Number.isSafeInteger(Math.round(parsedQty * liveItem.quantityScale))
+  const scaledQty = validNumber ? Math.round(parsedQty * liveItem.quantityScale) : 0
+
+  const { available, reserved, checkedOut, unusable } = liveItem.stock
+  const total = available + reserved + checkedOut + unusable
+
+  const excessiveRemoval = adjustmentType === 'remove' && validNumber && scaledQty > available
+  const validReason = reason.trim().length >= 3
+  const canReview = validNumber && !excessiveRemoval && validReason && !saved.error
+
+  const signedDelta = adjustmentType === 'add' ? scaledQty : -scaledQty
+  const afterAvailable = available + signedDelta
+  const afterTotal = total + signedDelta
+
+  async function handleConfirm() {
+    if (inFlight.current || saved.error || (!canReview && !uncertain)) return
+
+    inFlight.current = true
+
+    setSubmitting(true)
+    setSubmitError('')
+
+    try {
+      intent.current ??= {
+        id: liveItem.id,
+        adjustmentType,
+        quantity: scaledQty,
+        expectedUpdatedAt: liveItem.updatedAt,
+        reason: reason.trim(),
+        operationId: crypto.randomUUID(),
+      }
+
+      // Persist the original key and payload before sending; retries survive closing the modal/tab.
+      saveAdjustmentDraft(profile.id, intent.current)
+
+      await inventoryClient.adjustStock(intent.current)
+
+      clearAdjustmentDraft(profile.id, liveItem.id)
+
+      onSuccess()
+    } catch (err) {
+      if (err.code === 'STOCK_CONFLICT' && err.currentStock) {
+        intent.current.expectedUpdatedAt = err.currentStock.updatedAt
+
+        try {
+          saveAdjustmentDraft(profile.id, intent.current)
+        } catch {
+          setUncertain(true)
+
+          setSubmitError('Unable to save recovery information. Retry this same operation before making another change.')
+
+          return
+        }
+
+        setUncertain(false)
+
+        setLiveItem((prev) => ({
+          ...prev,
+          stock: {
+            available: err.currentStock.available,
+            reserved: err.currentStock.reserved,
+            checkedOut: err.currentStock.checkedOut,
+            unusable: err.currentStock.unusable,
+          },
+          updatedAt: err.currentStock.updatedAt,
+        }))
+        setStep('conflict')
+      } else {
+        if (err.status >= 400 && err.status < 500 && err.code !== 'OPERATION_ID_REUSED') {
+          clearAdjustmentDraft(profile.id, liveItem.id)
+
+          intent.current = null
+
+          setUncertain(false)
+        } else {
+          // Keep the original intent locked until an ambiguous response is resolved.
+          setUncertain(true)
+        }
+
+        setSubmitError(err.message || 'Unable to adjust stock. Please try again.')
+      }
+    } finally {
+      inFlight.current = false
+
+      setSubmitting(false)
+    }
+  }
+
+  return (
+    <div className="ai-modal-backdrop" role="presentation" onClick={(e) => { if (e.target === e.currentTarget && !submitting) onClose() }}>
+      <div className="ai-modal" role="dialog" aria-modal="true" aria-labelledby="ai-adjust-title">
+        <h2 id="ai-adjust-title">
+          {step === 'conflict' ? 'Review the updated balance' : step === 'review' ? 'Confirm stock adjustment' : 'Adjust stock'}
+        </h2>
+        <p className="ai-modal-item">{liveItem.name}</p>
+        <p className="ai-modal-meta">{liveItem.code} · {capitalize(liveItem.type)} · Unit: {liveItem.unit}</p>
+
+        {uncertain && <p className="ai-modal-banner ai-modal-banner-warn" role="status">This change may already be saved. Retry confirmation to check the original operation; it will not adjust stock twice.</p>}
+
+        {step === 'conflict' && (
+          <div className="ai-modal-banner ai-modal-banner-warn" role="alert">
+            Stock changed while you were editing. Review the current balance before confirming.
+          </div>
+        )}
+
+        {excessiveRemoval && (
+          <div className="ai-modal-banner ai-modal-banner-error" role="alert">
+            Cannot remove {quantityInput} {liveItem.unit}. Only {show(available)} are available.
+          </div>
+        )}
+
+        {submitError && (
+          <div className="ai-modal-banner ai-modal-banner-error" role="alert">
+            {submitError}
+          </div>
+        )}
+
+        {step === 'edit' && !excessiveRemoval && (
+          <div className="ai-modal-banner ai-modal-banner-info">
+            Available: {show(available)} · Reserved: {show(reserved)} · Borrowed: {isReturnable(liveItem) ? show(checkedOut) : 'N/A'}
+          </div>
+        )}
+
+        {(step === 'review' || step === 'conflict') && (
+          <div className="ai-modal-summary">
+            <p><strong>Current:</strong> {show(available)} available · {show(reserved)} reserved · {isReturnable(liveItem) ? `${show(checkedOut)} borrowed · ` : ''}{show(total)} total</p>
+            {!excessiveRemoval && (
+              <p className="ai-modal-preview">
+                Your adjustment: {adjustmentType === 'add' ? '+' : '−'}{show(scaledQty)} → {show(afterAvailable)} available / {show(afterTotal)} total
+              </p>
+            )}
+          </div>
+        )}
+
+        {step === 'edit' ? (
+          <div className="ai-modal-fields">
+            <div className="ai-modal-row">
+              <label className="ai-field">
+                <span>Adjustment type</span>
+                <select value={adjustmentType} onChange={(e) => setAdjustmentType(e.target.value)} disabled={submitting}>
+                  <option value="add">Add stock</option>
+                  <option value="remove">Remove stock</option>
+                </select>
+              </label>
+              <label className="ai-field">
+                <span>Quantity</span>
+                <input
+                  type="number"
+                  min={liveItem.unit === 'pcs' ? '1' : '0.01'}
+                  step={liveItem.unit === 'pcs' ? '1' : '0.01'}
+                  value={quantityInput}
+                  onChange={(e) => setQuantityInput(e.target.value)}
+                  disabled={submitting}
+                  placeholder="0"
+                />
+                <small>
+                  {adjustmentType === 'remove'
+                    ? `Enter ${show(available)} or fewer.`
+                    : liveItem.unit === 'pcs' ? 'Whole pieces only.' : `Up to 2 decimal places (${liveItem.unit}).`}
+                </small>
+              </label>
+            </div>
+
+            <label className="ai-field">
+              <span>Reason</span>
+              <input
+                type="text"
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                disabled={submitting}
+                maxLength={2000}
+                placeholder="e.g. Received 8 new beakers from PO-2026-018."
+              />
+              <small>
+                {adjustmentType === 'remove'
+                  ? 'Reserved and borrowed stock cannot be removed here.'
+                  : 'Required for the stock audit.'}
+              </small>
+            </label>
+
+            {validNumber && !excessiveRemoval && (
+              <p className="ai-modal-preview">
+                After saving: {show(afterAvailable)} available · {show(afterTotal)} total
+              </p>
+            )}
+          </div>
+        ) : (
+          <div className="ai-modal-fields">
+            <div className="ai-field">
+              <span>Reason</span>
+              <p className="ai-modal-reason-readonly">{reason.trim()}</p>
+              <small>Your entries have been kept.</small>
+            </div>
+          </div>
+        )}
+
+        <div className="ai-modal-actions">
+          <button className="ai-button" type="button" onClick={step === 'review' && !uncertain ? () => { intent.current = null; setStep('edit') } : onClose} disabled={submitting}>
+            {uncertain ? 'Close for now' : step === 'review' ? 'Back' : 'Cancel'}
+          </button>
+          {step === 'edit' ? (
+            <button
+              className="ai-button ai-add"
+              type="button"
+              disabled={!canReview}
+              onClick={() => { setSubmitError(''); setStep('review') }}
+            >
+              Review change
+            </button>
+          ) : (
+            <button
+              className="ai-button ai-add"
+              type="button"
+              disabled={submitting || saved.error || (excessiveRemoval && !uncertain)}
+              onClick={handleConfirm}
+            >
+              {submitting ? 'Saving...' : step === 'conflict' ? 'Confirm updated change' : 'Confirm change'}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function AdminInventoryPage() {
+  const [items, setItems] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [truncated, setTruncated] = useState(false)
+  const [refreshVersion, setRefreshVersion] = useState(0)
+  const [adjustItem, setAdjustItem] = useState(null)
+  const [query, setQuery] = useState('')
+  const [type, setType] = useState('All')
+  const [status, setStatus] = useState('All')
+  const [page, setPage] = useState(1)
+  const [selectedId, setSelectedId] = useState(null)
+  const detailRef = useRef(null)
+
+  useEffect(() => {
+    const controller = new AbortController()
+
+    inventoryClient.load({ signal: controller.signal })
+      .then(({ items: rows, truncated: partial }) => {
+        if (controller.signal.aborted) return
+
+        setItems(rows)
+        setTruncated(partial)
+        setError('')
+        setLoading(false)
+        setSelectedId((current) => (rows.some((row) => row.id === current) ? current : null))
+      })
+      .catch((loadError) => {
+        if (controller.signal.aborted) return
+
+        setItems([])
+        setTruncated(false)
+        setError(loadError.message)
+        setLoading(false)
+      })
+
+    return () => controller.abort()
+  }, [refreshVersion])
+
+  useEffect(() => {
+    if (selectedId) detailRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' })
+  }, [selectedId])
+
+  function retry() {
+    setLoading(true)
+    setError('')
+    setRefreshVersion((version) => version + 1)
+  }
+
+  function changeFilter(setter) {
+    return (value) => {
+      setter(value)
+      setPage(1)
+    }
+  }
+
+  const types = useMemo(() => [...new Set(items.map((item) => item.type))].sort(), [items])
+  const filtered = useMemo(
+    () => filterAdminItems(items, { query, type, status }),
+    [items, query, type, status],
+  )
+  const paged = paginate(filtered, page, PAGE_SIZE)
+  const viewState = getInventoryState({ loading, error, items })
+  const selectedItem = items.find((item) => item.id === selectedId) ?? null
+  const ready = viewState === 'ready'
+
+  return (
+    <main className="ai-page" id="staff-inventory">
+      <section className="ai-title-row">
+        <h1>Manage inventory</h1>
+        <p>Review stock balances and make authorized adjustments with a recorded reason.</p>
+      </section>
+
+      <section aria-label="Inventory filters" className="ai-toolbar">
+        <label className="ai-field ai-search">
+          <span>Find an item</span>
+          <input
+            onChange={(event) => changeFilter(setQuery)(event.target.value)}
+            placeholder="Search item name or code"
+            type="search"
+            value={query}
+          />
+        </label>
+        <label className="ai-field">
+          <span>Item type</span>
+          <select onChange={(event) => changeFilter(setType)(event.target.value)} value={type}>
+            <option value="All">All types</option>
+            {types.map((value) => <option key={value} value={value}>{capitalize(value)}</option>)}
+          </select>
+        </label>
+        <label className="ai-field">
+          <span>Availability</span>
+          <select onChange={(event) => changeFilter(setStatus)(event.target.value)} value={status}>
+            <option value="All">All</option>
+            {itemStatuses.map((value) => <option key={value} value={value}>{statusLabels[value]}</option>)}
+          </select>
+        </label>
+        <button
+          className="ai-button ai-add"
+          disabled
+          title="Adding items is built in S4-21"
+          type="button"
+        >
+          Add inventory item
+        </button>
+      </section>
+
+      {truncated && ready && (
+        <p className="ai-notice" role="status">
+          Only the first {items.length} items were loaded, so search and filters may be incomplete.
+        </p>
+      )}
+
+      <section aria-label="Inventory list" className="ai-list-panel">
+        <h2 className="ai-list-title">Equipment, chemicals and supplies</h2>
+
+        <div className="ai-table-scroll">
+          <table className="ai-table">
+            <thead>
+              <tr>
+                <th scope="col">Item</th>
+                <th scope="col">Type</th>
+                <th className="ai-num" scope="col">Available</th>
+                <th className="ai-num" scope="col">Reserved</th>
+                <th className="ai-num" scope="col">Borrowed</th>
+                <th className="ai-num" scope="col">Damaged</th>
+                <th scope="col">Availability</th>
+                <th scope="col">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {viewState === 'loading' && (
+                <tr><td className="ai-message" colSpan="8" role="status">Loading inventory...</td></tr>
+              )}
+              {viewState === 'error' && (
+                <tr>
+                  <td className="ai-message ai-message-error" colSpan="8" role="alert">
+                    <p>{error}</p>
+                    <button className="ai-button" onClick={retry} type="button">Try again</button>
+                  </td>
+                </tr>
+              )}
+              {viewState === 'empty' && (
+                <tr><td className="ai-message" colSpan="8">No inventory items have been added yet.</td></tr>
+              )}
+              {ready && filtered.length === 0 && (
+                <tr><td className="ai-message" colSpan="8">No items match these filters.</td></tr>
+              )}
+              {ready && paged.items.map((item) => {
+                const show = (amount) => formatQuantity(amount, item.quantityScale, item.unit)
+
+                return (
+                  <tr className={item.id === selectedId ? 'ai-selected' : ''} key={item.id}>
+                    <td>
+                      <button
+                        aria-current={item.id === selectedId ? 'true' : undefined}
+                        className="ai-item-button"
+                        onClick={() => setSelectedId(item.id)}
+                        type="button"
+                      >
+                        <span className="ai-item-name">{item.name}</span>
+                        <span className="ai-item-meta">{item.code}</span>
+                      </button>
+                    </td>
+                    <td>{capitalize(item.type)}</td>
+                    <td className="ai-num">{show(item.stock.available)}</td>
+                    <td className="ai-num">{show(item.stock.reserved)}</td>
+                    <td className="ai-num">{isReturnable(item) ? show(item.stock.checkedOut) : 'Not returnable'}</td>
+                    <td className={`ai-num ${item.stock.unusable > 0 ? 'ai-damaged' : ''}`}>
+                      {show(item.stock.unusable)}
+                    </td>
+                    <td><StatusPill status={getItemStatus(item)} /></td>
+                    <td>
+                      {rowAction(item) === 'adjust' ? (
+                        <button
+                          className="ai-action"
+                          onClick={() => setAdjustItem(item)}
+                          type="button"
+                        >
+                          Adjust stock
+                        </button>
+                      ) : (
+                        <button className="ai-action" onClick={() => setSelectedId(item.id)} type="button">
+                          View item
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+
+        <footer className="ai-footer">
+          <span>
+            Showing <strong>{ready ? paged.rangeStart : 0}–{ready ? paged.rangeEnd : 0}</strong> of{' '}
+            <strong>{ready ? paged.total : 0}</strong> items
+          </span>
+          <nav aria-label="Inventory pagination" className="ai-pagination">
+            <button disabled={!ready || paged.page === 1} onClick={() => setPage(paged.page - 1)} type="button">
+              Previous
+            </button>
+            {pageNumbers(paged.page, paged.totalPages).map((number, index) =>
+              number === '…' ? (
+                <span aria-hidden="true" key={`gap-${index}`}>…</span>
+              ) : (
+                <button
+                  aria-current={number === paged.page ? 'page' : undefined}
+                  className={number === paged.page ? 'ai-page-active' : ''}
+                  disabled={!ready}
+                  key={number}
+                  onClick={() => setPage(number)}
+                  type="button"
+                >
+                  {number}
+                </button>
+              ),
+            )}
+            <button
+              disabled={!ready || paged.page === paged.totalPages}
+              onClick={() => setPage(paged.page + 1)}
+              type="button"
+            >
+              Next
+            </button>
+          </nav>
+        </footer>
+        <p className="ai-footnote">
+          Stock adjustments require a reason. Reserved and borrowed stock cannot be silently removed.
+        </p>
+      </section>
+
+      <div ref={detailRef}>
+        {selectedItem && <ItemDetail item={selectedItem} onClose={() => setSelectedId(null)} />}
+      </div>
+
+      {adjustItem && (
+        <AdjustStockModal
+          item={adjustItem}
+          onClose={() => setAdjustItem(null)}
+          onSuccess={() => {
+            setAdjustItem(null)
+            setRefreshVersion((version) => version + 1)
+          }}
+        />
+      )}
+    </main>
+  )
+}
+
+export default AdminInventoryPage

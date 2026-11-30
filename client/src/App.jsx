@@ -14,6 +14,8 @@ import { homeForRole } from './auth/roles.js'
 
 import AdminDashboard from './admin/AdminDashboard.jsx'
 
+import AdminInventoryRoute from './admin/AdminInventoryRoute.jsx'
+
 import PageNavigation from './components/PageNavigation.jsx'
 
 import StaffDeferredPage from './components/StaffDeferredPage.jsx'
@@ -72,13 +74,8 @@ export function AppRoutes() {
                             <div className="admin-page"><AdminDashboard /></div>
                         } />
                         <Route path="/admin/bookings" element={<Navigate to="/inventory/admin" replace />} />
-                        <Route path="/staff/inventory" element={
-                            <StaffDeferredPage
-                                title="Inventory management"
-                                task="S4-20"
-                                description="Inventory management is separate from booking review. This area will manage catalogue items and stock; the booking review queue does not change inventory."
-                            />
-                        } />
+                        <Route path="/inventory/admin/items" element={<AdminInventoryRoute />} />
+                        <Route path="/staff/inventory" element={<Navigate to="/inventory/admin/items" replace />} />
                         <Route path="/staff/returns" element={
                             <StaffDeferredPage
                                 title="Returns"

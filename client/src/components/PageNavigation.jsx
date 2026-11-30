@@ -64,8 +64,8 @@ export default function PageNavigation() {
                     </>
                 ) : (
                     <>
-                        <NavLink to="/inventory/admin">Bookings</NavLink>
-                        <NavLink to="/staff/inventory">Inventory</NavLink>
+                        <NavLink to="/inventory/admin" end>Bookings</NavLink>
+                        <NavLink to="/inventory/admin/items">Inventory</NavLink>
                         <NavLink to="/staff/returns">Returns</NavLink>
                         <NavLink to="/staff/records">Records</NavLink>
                     </>
