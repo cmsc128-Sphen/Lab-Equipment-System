@@ -60,6 +60,7 @@ export function AppRoutes() {
                         } />
                         <Route path="/admin/bookings" element={<Navigate to="/inventory/admin" replace />} />
                         <Route path="/inventory/admin/items" element={<AdminInventoryRoute />} />
+                        <Route path="/staff/inventory" element={<Navigate to="/inventory/admin/items" replace />} />
                     </Route>
                 </Route>
                 <Route path="*" element={

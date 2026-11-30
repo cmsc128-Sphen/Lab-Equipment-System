@@ -174,15 +174,22 @@ function createInventoryRouter(authenticate = createAuthenticationMiddleware()) 
 
     router.post('/admin/inventory/:id/adjust', authenticate, requireRoles('lab_aid', 'admin'), async (request, response) => {
         const { id } = request.params;
-        const { adjustmentType, quantity, expectedUpdatedAt, reason } = request.body ?? {};
+        const { adjustmentType, quantity, expectedUpdatedAt, reason, operationId } = request.body ?? {};
 
-        if (!['add', 'remove'].includes(adjustmentType)
+        const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+        if (!uuid.test(id) || typeof operationId !== 'string' || !uuid.test(operationId)
+            || typeof expectedUpdatedAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T/.test(expectedUpdatedAt)
+            || !Number.isFinite(Date.parse(expectedUpdatedAt)) || !['add', 'remove'].includes(adjustmentType)
             || !Number.isSafeInteger(quantity) || quantity <= 0
             || typeof reason !== 'string' || reason.trim().length < 3 || reason.length > 2000) {
             return response.status(400).json({
                 error: { code: 'INVALID_ADJUSTMENT', message: 'Provide a valid adjustment type, positive quantity, and reason.' },
             });
         }
+
+        // INFO before the user-scoped RPC; no free-form reason or identity is logged.
+        console.log(`[INFO] admin_inventory.adjust_started action=${adjustmentType}`);
 
         try {
             const { data, error } = await request.auth.supabase.rpc('adjust_inventory_stock', {
@@ -191,7 +198,8 @@ function createInventoryRouter(authenticate = createAuthenticationMiddleware()) 
                 p_quantity: quantity,
                 p_expected_updated_at: expectedUpdatedAt ?? null,
                 p_reason: reason.trim(),
-            });
+                p_operation_id: operationId,
+            }).abortSignal(AbortSignal.timeout(15000));
 
             if (error) {
                 const message = error.message ?? '';
@@ -207,13 +215,27 @@ function createInventoryRouter(authenticate = createAuthenticationMiddleware()) 
                     });
                 }
 
-                if (message.startsWith('EXCESSIVE_REMOVAL:')) {
+                if (message === 'EXCESSIVE_REMOVAL' || message.startsWith('EXCESSIVE_REMOVAL:')) {
                     return response.status(400).json({
                         error: {
                             code: 'EXCESSIVE_REMOVAL',
                             message: 'Cannot remove more than available stock.',
                         },
                     });
+                }
+
+                const knownErrors = {
+                    STOCK_FORBIDDEN: [403, 'Your account cannot adjust inventory.'],
+                    STOCK_NOT_FOUND: [404, 'This inventory item no longer exists.'],
+                    STOCK_INACTIVE: [409, 'This item is retired. Refresh inventory before making changes.'],
+                    STOCK_INVALID: [400, 'Check the adjustment quantity, reason and saved version.'],
+                    OPERATION_ID_REUSED: [409, 'This operation key belongs to another change. Reconcile it before continuing.'],
+                };
+
+                if (knownErrors[message]) {
+                    const [status, description] = knownErrors[message];
+
+                    return response.status(status).json({ error: { code: message, message: description } });
                 }
 
                 if (message.includes('WHOLE_PIECES_ONLY')) {
@@ -228,11 +250,20 @@ function createInventoryRouter(authenticate = createAuthenticationMiddleware()) 
                 throw error;
             }
 
+            if (data?.itemId !== id || typeof data.updatedAt !== 'string' || typeof data.replayed !== 'boolean') {
+                throw new Error('Adjustment result unavailable');
+            }
+
+            // INFO after durable confirmation; replayed distinguishes a recovered response from a new movement.
+            console.log(`[INFO] admin_inventory.adjust_completed replayed=${data.replayed}`);
+
             return response.json({ ok: true, result: data });
-        } catch (err) {
-            console.error('[ERROR] admin_inventory.adjust_failed', err?.message ?? err);
-            return response.status(500).json({
-                error: { code: 'ADJUST_FAILED', message: 'Unable to adjust stock. Please try again.' },
+        } catch {
+            // ERROR for an unknown outcome; retry only the same persisted operation key.
+            console.error('[ERROR] admin_inventory.adjust_failed nextAction=retry_same_operation');
+
+            return response.status(503).json({
+                error: { code: 'ADJUST_UNCERTAIN', message: 'Unable to confirm the adjustment. Retry this same change safely.' },
             });
         }
     });
