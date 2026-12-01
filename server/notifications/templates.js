@@ -1,4 +1,8 @@
-function buildBookingEmail(payload) {
+const { getPickupInstructions } = require('../pickup');
+
+const { emailAppUrl } = require('./config');
+
+function buildBookingEmail(payload, appUrl = 'http://localhost:5173', pickupInstructions = getPickupInstructions()) {
     const descriptions = {
         'booking.submitted': ['New booking request', 'A student submitted a booking for staff review.'],
         'booking.approved': ['Booking approved', 'Your booking has been approved. Wait for a ready-for-pickup notification before collecting items.'],
@@ -10,7 +14,18 @@ function buildBookingEmail(payload) {
 
     const booking = payload?.request;
 
+    const isDecision = ['booking.approved', 'booking.denied'].includes(payload?.eventType);
+
+    const isStaffAlert = payload?.eventType === 'booking.submitted';
+
+    const isReady = payload?.eventType === 'booking.ready';
+
     if (payload?.schemaVersion !== 1 || !description || !booking?.reference || !Array.isArray(booking.items)) {
+        throw new Error('NOTIFICATION_PAYLOAD_INVALID');
+    }
+
+    if ((isDecision || isReady || isStaffAlert) && (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(booking.id)
+        || (payload.eventType === 'booking.denied' && !booking.denialReason?.trim()))) {
         throw new Error('NOTIFICATION_PAYLOAD_INVALID');
     }
 
@@ -23,7 +38,7 @@ function buildBookingEmail(payload) {
         `Pickup date: ${booking.pickupDate || '—'}`,
         `Expected return: ${booking.returnDate || '—'}`,
         '',
-        'Items:',
+        isReady ? 'Prepared allocations:' : payload.eventType === 'booking.approved' ? 'Approved allocations:' : isDecision ? 'Requested items:' : 'Items:',
     ];
 
     for (const item of booking.items) {
@@ -46,6 +61,23 @@ function buildBookingEmail(payload) {
         details.push('', `Reason: ${booking.denialReason}`);
     }
 
+    if (isReady) {
+        const instructions = getPickupInstructions({ PICKUP_INSTRUCTIONS: pickupInstructions });
+
+        details.push('', 'Collection instructions:', instructions);
+    }
+
+    if (isDecision || isReady || isStaffAlert) {
+        const origin = emailAppUrl({ EMAIL_APP_URL: appUrl });
+
+        const destination = isStaffAlert ? `/inventory/admin?request=${booking.id}` : `/student/requests/${booking.id}`;
+
+        const link = new URL(destination, origin);
+
+        details.push('', `${isStaffAlert ? 'Review booking' : 'View your request'}: ${link.href}`,
+            isStaffAlert ? 'Sign in with an authorized staff account to review this request.' : 'Sign in with the account that submitted this request.');
+    }
+
     details.push('', 'Lab Equipment System');
 
     return {
@@ -53,6 +85,5 @@ function buildBookingEmail(payload) {
         text: details.join('\n'),
     };
 }
-
 
 module.exports = { buildBookingEmail };

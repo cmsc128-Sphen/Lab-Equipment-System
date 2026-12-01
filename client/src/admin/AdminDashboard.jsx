@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 
+import { useSearchParams } from 'react-router'
+
 import { getIdToken } from '../auth/getIdToken.js'
 
 import { bookingStatuses, createAdminBookingClient } from '../services/adminBookings.js'
@@ -28,13 +30,23 @@ function BookingStatus({ status }) {
 }
 
 function AdminDashboard() {
+  const [searchParams] = useSearchParams()
+
+  const requestId = searchParams.get('request')
+
+  const linkedRequestId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestId ?? '') ? requestId : null
+
+  return <BookingReview key={linkedRequestId ?? 'queue'} linkedRequestId={linkedRequestId} />
+}
+
+function BookingReview({ linkedRequestId }) {
   const [listResult, setListResult] = useState(null)
 
   const [detailResult, setDetailResult] = useState(null)
 
   const [page, setPage] = useState(1)
 
-  const [selectedId, setSelectedId] = useState(null)
+  const [selectedId, setSelectedId] = useState(linkedRequestId)
 
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('All')
@@ -64,14 +76,14 @@ function AdminDashboard() {
 
   const selectedRow = bookings.find((booking) => booking.id === selectedId)
 
-  const detailId = selectedRow?.id
+  const detailId = selectedRow?.id ?? (selectedId === linkedRequestId ? linkedRequestId : null)
 
   // List responses cannot overwrite edits. Refetch details only when their saved version changes or staff refresh.
-  const detailKey = selectedRow ? JSON.stringify([detailId, selectedRow.updatedAt, refreshVersion]) : null
+  const detailKey = detailId ? JSON.stringify([detailId, selectedRow?.updatedAt ?? null, refreshVersion]) : null
 
   const currentDetail = detailKey && detailResult?.key === detailKey ? detailResult : null
 
-  const detailLoading = Boolean(selectedRow && !currentDetail)
+  const detailLoading = Boolean(detailId && !currentDetail)
 
   const detailError = currentDetail?.error ?? ''
 
@@ -105,7 +117,7 @@ function AdminDashboard() {
         setListResult({ ...result, key: listKey, error: '' })
 
         setSelectedId((current) =>
-          result.bookings.some((row) => row.id === current) ? current : (result.bookings[0]?.id ?? null),
+          (current && current === linkedRequestId) || result.bookings.some((row) => row.id === current) ? current : (result.bookings[0]?.id ?? null),
         )
       })
       .catch((error) => {
@@ -115,7 +127,7 @@ function AdminDashboard() {
       })
 
     return () => controller.abort()
-  }, [page, statusParam, query, sortBy, sortDir, listKey])
+  }, [page, statusParam, query, sortBy, sortDir, listKey, linkedRequestId])
 
   useEffect(() => {
     if (!detailKey || detailResult?.key === detailKey) {
@@ -514,7 +526,7 @@ function AdminDashboard() {
           ) : (
             <section className="review-panel no-selection">
               <h2>No booking selected</h2>
-              <p>{loading ? 'Loading bookings...' : 'Choose a request from the list to review its details.'}</p>
+              {detailError ? <p role="alert">{detailError}</p> : <p>{loading || detailLoading ? 'Loading bookings...' : 'Choose a request from the list to review its details.'}</p>}
             </section>
           )}
         </section>

@@ -197,6 +197,28 @@ begin
 
     set local role authenticated;
 
+    -- A queue failure must not leave a Ready transition without its email event.
+    perform set_config('les_test.reject_delivery', 'yes', true);
+
+    begin
+        perform public.review_booking(booking_id, saved_version, 'ready', '[]'::jsonb, '', '');
+
+        raise exception 'Ready unexpectedly succeeded during outbox failure';
+    exception when others then
+        if sqlerrm <> 'TEST_DELIVERY_FAILURE' then raise; end if;
+    end;
+
+    reset role;
+
+    perform set_config('les_test.reject_delivery', 'no', true);
+
+    if (select status from public.requests where id = booking_id) <> 'approved'
+        or exists (select 1 from public.notification_events where request_id = booking_id and event_type = 'booking.ready') then
+        raise exception 'Failed Ready notification did not roll back the transition';
+    end if;
+
+    set local role authenticated;
+
     perform public.review_booking(booking_id, saved_version, 'ready', '[]'::jsonb, '', '');
 
     reset role;
@@ -205,6 +227,26 @@ begin
         or (select available from public.items where id = item_id) <> stock_before - 100
         or (select payload from public.notification_events where id = submitted_event_id) is distinct from payload_before then
         raise exception 'Ready duplicated stock or changed the immutable submission snapshot';
+    end if;
+
+    -- Even a caller with the latest version cannot mark an already-Ready booking again.
+    select updated_at into saved_version from public.requests where id = booking_id;
+
+    begin
+        set local role authenticated;
+
+        perform public.review_booking(booking_id, saved_version, 'ready', '[]'::jsonb, '', '');
+
+        raise exception 'Repeated readiness was accepted';
+    exception when others then
+        if sqlerrm <> 'BOOKING_CONFLICT' then raise; end if;
+    end;
+
+    reset role;
+
+    if (select count(*) from public.notification_events where request_id = booking_id and event_type = 'booking.ready') <> 1
+        or (select available from public.items where id = item_id) <> stock_before - 100 then
+        raise exception 'Repeated readiness duplicated an event or reservation';
     end if;
 
     select updated_at into saved_version from public.requests where id = denied_id;
