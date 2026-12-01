@@ -1,3 +1,5 @@
+export const purposes = ['Laboratory experiment', 'Course requirement', 'Thesis', 'Research', 'Other']
+
 // The server and database use Asia/Manila for booking dates.
 export function manilaToday(now = new Date()) {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -60,6 +62,16 @@ export function bookingPayload(form, items, submissionKey) {
   }
 }
 
+export function sameBookingContent(payload, request) {
+  if (payload.subject.trim() !== request.subject.trim() || payload.purpose.trim() !== request.purpose.trim()
+    || payload.borrowDate !== request.borrowDate || payload.returnDate !== request.returnDate
+    || payload.items.length !== request.items.length) return false
+
+  const quantities = new Map(payload.items.map(({ inventoryId, quantity }) => [inventoryId.toLowerCase(), quantity]))
+  return quantities.size === request.items.length
+    && request.items.every(({ itemId, quantity }) => quantities.get(itemId?.toLowerCase()) === quantity)
+}
+
 export function isUncertainFailure(code) {
   // Only a booking rejection proves this payload was not saved; a lost session says nothing about an earlier attempt.
   return typeof code !== 'string' || !code.startsWith('BOOKING_')
@@ -79,8 +91,12 @@ export function refreshDraft(draft, inventory) {
   return { items, removed }
 }
 
-export function reconcileDraft(form, items, inventory, stockCheck) {
+export function reconcileDraft(form, items, inventory, stockCheck, keepUnavailable = false) {
   const { items: refreshed, removed } = refreshDraft(items, inventory)
+  if (keepUnavailable && !stockCheck && removed.length) {
+    const current = new Map(refreshed.map((item) => [item.id, item]))
+    return { items: items.map((item) => current.get(item.id) ?? { ...item, available: 0 }), errors: null, failure: null }
+  }
   const removedNote = removed.length ? `No longer available, removed from your request: ${removed.map((item) => item.name).join(', ')}. ` : ''
   if (!stockCheck) return { items: refreshed, errors: null, failure: removedNote.trim() || null }
 

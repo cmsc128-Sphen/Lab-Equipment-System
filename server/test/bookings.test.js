@@ -14,6 +14,11 @@ const lineId = 'a6b340cc-ccb0-4140-a6f3-387f8c38af3a';
 
 const studentId = '51fd07ae-162c-4345-81ea-7fdbcf0c87c3';
 
+const revisionResult = {
+    id: bookingId, reference: 'REQ-2026-7', status: 'pending',
+    updatedAt: '2026-11-20T10:00:00.123457+00:00', revision: 1, replayed: false,
+};
+
 async function fixture(context, options = {}) {
     const queries = [];
 
@@ -30,6 +35,12 @@ async function fixture(context, options = {}) {
                     return options.submitError
                         ? new Response(JSON.stringify({ message: options.submitError, code: 'P0001' }), { status: 400 })
                         : new Response(JSON.stringify(options.submitResult ?? { id: bookingId, reference: 'REQ-2026-7', status: 'pending', createdAt: '2026-11-20T10:00:00+00:00', replayed: false }), { headers: { 'Content-Type': 'application/json' } });
+                }
+
+                if (url.pathname.endsWith('/rpc/revise_booking')) {
+                    return options.reviseError
+                        ? Response.json({ message: options.reviseError, code: 'P0001' }, { status: 400 })
+                        : Response.json(options.reviseResult ?? revisionResult);
                 }
 
                 if (url.pathname.endsWith('/rpc/review_booking')) {
@@ -493,4 +504,120 @@ test('student read failures stay private and incomplete receipts are never retur
     const receipt = await fetch(`${partial.url.replace('/admin/bookings', '/bookings')}/${bookingId}`);
 
     assert.equal(receipt.status, 503);
+});
+
+function revision(overrides = {}) {
+    return {
+        operationId: studentId, expectedUpdatedAt: '2026-11-20T10:00:00.123456+00:00',
+        subject: 'Revised subject', purpose: 'Research', borrowDate: '2026-11-21', returnDate: '2026-11-22',
+        items: [{ inventoryId: lineId, quantity: 200, unit: 'pcs' }], ...overrides,
+    };
+}
+
+function putRevision(url, body = revision(), id = bookingId) {
+    return fetch(`${url.replace('/admin/bookings', '/bookings')}/${id}`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+}
+
+test('student revision forwards the path ID, operation, version and stored quantities in one RPC', async (context) => {
+    const { url, queries } = await fixture(context, { role: 'student' });
+
+    const body = revision({ id: lineId });
+
+    const response = await putRevision(url, body);
+
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { ...revisionResult, status: 'Pending' });
+
+    assert.equal(queries.length, 1);
+    assert.match(queries[0].url.pathname, /\/rpc\/revise_booking$/);
+    assert.deepEqual(JSON.parse(queries[0].init.body), {
+        p_request_id: bookingId,
+        p_operation_id: body.operationId,
+        p_expected_updated_at: body.expectedUpdatedAt,
+        p_subject: body.subject,
+        p_purpose: body.purpose,
+        p_borrow_date: body.borrowDate,
+        p_return_date: body.returnDate,
+        p_items: [{ inventoryId: lineId, quantity: 200 }],
+    });
+});
+
+test('a replayed revision returns the original saved version and current reviewed status', async (context) => {
+    const reviseResult = { ...revisionResult, status: 'approved', replayed: true };
+
+    const { url, queries } = await fixture(context, { role: 'student', reviseResult });
+
+    const response = await putRevision(url);
+
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { ...reviseResult, status: 'Approved' });
+    assert.equal(queries.length, 1);
+});
+
+const revisionRejections = {
+    BOOKING_FORBIDDEN: [403, 'Only active student accounts can change booking requests.'],
+    BOOKING_INVALID: [400, 'The changes could not be read. Reload the page and try again.'],
+    BOOKING_DETAILS_INVALID: [400, 'Enter a subject and purpose.'],
+    BOOKING_DATES_INVALID: [400, 'Choose a borrowing date from today onward and a return date on or after it.'],
+    BOOKING_ITEMS_INVALID: [400, 'Check your items: each needs a valid quantity and may only appear once.'],
+    BOOKING_ITEM_UNAVAILABLE: [409, 'An item is no longer available. Reload the page to update your request.'],
+    BOOKING_STOCK_EXCEEDED: [409, 'An item no longer has enough stock. Reload the page and lower the quantity.'],
+    BOOKING_NOT_FOUND: [404, 'Request not found.'],
+    BOOKING_NOT_EDITABLE: [409, 'Lab staff have already reviewed this request, so it can no longer be changed. Your changes were not saved.'],
+    BOOKING_EDIT_STALE: [409, 'This request changed after you opened it. Review the saved details, then save your changes again.'],
+    BOOKING_EDIT_CONFLICT: [409, "These changes don't match the save already in progress. Reload the request, then make your changes again."],
+};
+
+for (const [code, [status, message]] of Object.entries(revisionRejections)) {
+    test(`revision maps ${code} to a safe rejection without retrying`, async (context) => {
+        const { url, queries } = await fixture(context, { role: 'student', reviseError: code });
+
+        const response = await putRevision(url);
+
+        assert.equal(response.status, status);
+        assert.deepEqual(await response.json(), { error: { code, message } });
+        assert.equal(queries.length, 1);
+    });
+}
+
+for (const [name, options] of Object.entries({
+    'an unknown database error': { reviseError: 'Private provider details' },
+    'a mismatched result ID': { reviseResult: { ...revisionResult, id: lineId } },
+    'a new revision reported as approved': { reviseResult: { ...revisionResult, status: 'approved' } },
+})) {
+    test(`revision treats ${name} as an uncertain outcome without retrying`, async (context) => {
+        const { url, queries } = await fixture(context, { role: 'student', ...options });
+
+        const response = await putRevision(url);
+
+        assert.equal(response.status, 503);
+        assert.deepEqual(await response.json(), {
+            error: { code: 'REVISION_UNAVAILABLE', message: "We couldn't confirm your changes were saved. Check again; they won't be saved twice." },
+        });
+        assert.equal(queries.length, 1);
+    });
+}
+
+test('revision rejects malformed bodies, request IDs and versions before calling the database', async (context) => {
+    const { url, queries } = await fixture(context, { role: 'student' });
+
+    for (const [body, id] of [[{}, bookingId], [revision(), 'bad-id'], [revision({ expectedUpdatedAt: '2026-11-20' }), bookingId]]) {
+        const response = await putRevision(url, body, id);
+
+        assert.equal(response.status, 400);
+        assert.deepEqual(await response.json(), {
+            error: { code: 'BOOKING_INVALID', message: revisionRejections.BOOKING_INVALID[1] },
+        });
+    }
+
+    assert.equal(queries.length, 0);
+});
+
+test('staff accounts cannot send a revision to the database', async (context) => {
+    const { url, queries } = await fixture(context);
+
+    assert.equal((await putRevision(url)).status, 403);
+    assert.equal(queries.length, 0);
 });

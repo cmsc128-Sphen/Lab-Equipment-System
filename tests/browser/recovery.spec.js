@@ -87,7 +87,7 @@ test('receipt links survive login, show readiness, recover expired sessions and 
         }
 
         await route.fulfill({ json: { request: {
-            id: requestId, request_no: 'REQ-RECEIPT', created_at: '2026-11-30T00:00:00Z',
+            id: requestId, request_no: 'REQ-RECEIPT', created_at: '2026-11-30T00:00:00Z', updated_at: '2026-11-30T00:00:00Z',
             status, subject: 'Chem 16', purpose: 'Research', borrow_date: '2026-12-01', return_date: '2026-12-02',
             staff_notes: 'Partial allocation', denial_reason: '',
             pickup_instructions: status === 'ready' ? 'Collect from the laboratory desk.' : null,

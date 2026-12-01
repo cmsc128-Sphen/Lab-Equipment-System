@@ -392,6 +392,7 @@ function RequestDetail({ requestId }) {
                         <div className="student-request-detail-heading">
                             <h2>Request details</h2>
                             <button className="student-secondary-link" type="button" onClick={() => setRefresh((value) => value + 1)}>Refresh request</button>
+                            {request.statusKey === 'pending' && <Link className="student-secondary-link" to={`/student/requests/${encodeURIComponent(request.id)}/edit`}>Edit request</Link>}
                             <StatusBadge statusKey={request.statusKey} label={request.status} />
                         </div>
                         {request.statusKey === 'approved' && <p className="student-receipt-notice">Approved. Please wait for a ready-for-pickup notification before collecting your items.</p>}

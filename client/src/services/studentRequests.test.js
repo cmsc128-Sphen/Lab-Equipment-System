@@ -78,6 +78,8 @@ test('student history client maps item-level records and sends server-side filte
   assert.equal(called.options.cache, 'no-store')
   assert.deepEqual(result.records[0], {
     id: 'line-1',
+    itemId: undefined,
+    quantity: 200,
     name: 'Beaker, 250 mL',
     unit: 'pcs',
     requested: 2,
@@ -91,6 +93,7 @@ test('student history client maps item-level records and sends server-side filte
       borrowDate: requestRow.borrow_date,
       returnDate: requestRow.return_date,
       createdAt: requestRow.created_at,
+      updatedAt: undefined,
       statusKey: requestRow.status,
       status: 'Pending',
       staffNotes: '',
@@ -118,8 +121,10 @@ test('student history client rejects invalid filters before making a request', a
 test('student request client maps owned detail quantities and surfaces safe API errors', async () => {
   const detail = {
     ...requestRow,
+    updated_at: '2026-11-20T08:00:00.123456Z',
     items: [{
       id: 'line-1',
+      item_id: 'beaker-1',
       item_name: 'Beaker',
       unit: 'pcs',
       quantity_scale: 100,
@@ -130,8 +135,10 @@ test('student request client maps owned detail quantities and surfaces safe API 
   }
   const client = clientWith(async () => Response.json({ request: detail }))
 
-  assert.deepEqual((await client.loadDetail('request-1')).items, [{
-    id: 'line-1', name: 'Beaker', unit: 'pcs', requested: 2, approved: 1, remark: '',
+  const saved = await client.loadDetail('request-1')
+  assert.equal(saved.updatedAt, detail.updated_at)
+  assert.deepEqual(saved.items, [{
+    id: 'line-1', itemId: 'beaker-1', quantity: 200, name: 'Beaker', unit: 'pcs', requested: 2, approved: 1, remark: '',
   }])
 
   const failed = clientWith(async () => Response.json(
@@ -174,13 +181,13 @@ test('history quantities distinguish requested amounts from saved zero and parti
 })
 
 test('receipt reads preserve pickup instructions and reject a mismatched request or malformed instructions', async () => {
-  const detail = { ...requestRow, status: 'ready', pickup_instructions: 'Collect from lab staff.', items: [] }
+  const detail = { ...requestRow, updated_at: requestRow.created_at, status: 'ready', pickup_instructions: 'Collect from lab staff.', items: [] }
 
   const client = clientWith(async () => Response.json({ request: detail }))
 
   assert.equal((await client.loadDetail(requestRow.id)).pickupInstructions, 'Collect from lab staff.')
 
-  for (const request of [{ ...detail, id: 'another-request' }, { ...detail, pickup_instructions: {} }]) {
+  for (const request of [{ ...detail, id: 'another-request' }, { ...detail, pickup_instructions: {} }, { ...detail, updated_at: undefined }]) {
     await assert.rejects(clientWith(async () => Response.json({ request })).loadDetail(requestRow.id), /invalid request details/)
   }
 })

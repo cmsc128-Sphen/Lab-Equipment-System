@@ -25,6 +25,7 @@ import PageNavigation from './components/PageNavigation.jsx'
 import StaffDeferredPage from './components/StaffDeferredPage.jsx'
 
 import StudentBookingRoute from './student/booking/StudentBookingRoute.jsx'
+import StudentEditRoute from './student/booking/StudentEditRoute.jsx'
 
 import StudentHome from './student/home/StudentHome.jsx'
 
@@ -74,6 +75,7 @@ export function AppRoutes() {
                         <Route path="/student/booking" element={<StudentBookingRoute />} />
                         <Route path="/student/requests" element={<StudentRequests />} />
                         <Route path="/student/requests/:requestId" element={<StudentRequests />} />
+                        <Route path="/student/requests/:requestId/edit" element={<StudentEditRoute />} />
                     </Route>
                     <Route element={<RequireAuth roles={['lab_aid', 'admin']} />}>
                         <Route path="/inventory/admin" element={

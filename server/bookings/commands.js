@@ -1,10 +1,10 @@
-const { uuidPattern } = require('../contracts/validation');
+const { uuidPattern, validTimestamp } = require('../contracts/validation');
 
 const { mutationContracts } = require('../contracts/mutations');
 
-const { validSubmission, validDecision } = require('./validation');
+const { validSubmission, validRevision, validDecision } = require('./validation');
 
-const { decisionErrors, submissionErrors, submissionStatuses } = require('./contracts');
+const { decisionErrors, submissionErrors, revisionErrors, submissionStatuses } = require('./contracts');
 
 async function submitBooking(request, response) {
     if (!validSubmission(request.body)) {
@@ -56,6 +56,59 @@ async function submitBooking(request, response) {
     }
 }
 
+async function reviseBooking(request, response) {
+    const { id } = request.params;
+
+    if (!validRevision(id, request.body)) {
+        return response.status(400).json({ error: { code: 'BOOKING_INVALID', message: revisionErrors.BOOKING_INVALID[1] } });
+    }
+
+    const { operationId, expectedUpdatedAt, subject, purpose, borrowDate, returnDate, items } = request.body;
+
+    console.log(`[INFO] bookings.revise_started lines=${items.length}`);
+
+    try {
+        const { data, error } = await request.auth.supabase.rpc(mutationContracts.reviseBooking.rpc, {
+            p_request_id: id,
+            p_operation_id: operationId,
+            p_expected_updated_at: expectedUpdatedAt,
+            p_subject: subject,
+            p_purpose: purpose,
+            p_borrow_date: borrowDate,
+            p_return_date: returnDate,
+            p_items: items.map(({ inventoryId, quantity }) => ({ inventoryId, quantity })),
+        }).abortSignal(AbortSignal.timeout(15000));
+
+        if (error) {
+            if (!Object.hasOwn(revisionErrors, error.message)) throw new Error('Revision unavailable');
+
+            const [status, message] = revisionErrors[error.message];
+
+            console.warn(`[WARN] bookings.revise_rejected code=${error.message} nextAction=refresh_or_correct`);
+
+            return response.status(status).json({ error: { code: error.message, message } });
+        }
+
+        if (!data || typeof data.id !== 'string' || !uuidPattern.test(data.id) || data.id.toLowerCase() !== id.toLowerCase()
+            || typeof data.reference !== 'string' || !Object.hasOwn(submissionStatuses, data.status)
+            || typeof data.replayed !== 'boolean' || !validTimestamp(data.updatedAt)
+            || !Number.isInteger(data.revision) || data.revision < 1
+            || (!data.replayed && data.status !== 'pending')) throw new Error('Unexpected result');
+
+        console.log(`[INFO] bookings.revise_completed replayed=${data.replayed}`);
+
+        return response.status(200).json({
+            id: data.id, reference: data.reference, status: submissionStatuses[data.status],
+            updatedAt: data.updatedAt, revision: data.revision, replayed: data.replayed,
+        });
+    } catch {
+        // An uncertain response keeps the original operation available for a deliberate replay.
+        console.error('[ERROR] bookings.revise_failed nextAction=retry_same_payload');
+
+        return response.status(503).json({ error: { code: 'REVISION_UNAVAILABLE', message: "We couldn't confirm your changes were saved. Check again; they won't be saved twice." } });
+    }
+}
+
 async function reviewBooking(request, response) {
     const { action, updatedAt, allocations, staffNotes = '', denialReason = '' } = request.body || {};
 
@@ -99,4 +152,4 @@ async function reviewBooking(request, response) {
     }
 }
 
-module.exports = { submitBooking, reviewBooking };
+module.exports = { submitBooking, reviseBooking, reviewBooking };
