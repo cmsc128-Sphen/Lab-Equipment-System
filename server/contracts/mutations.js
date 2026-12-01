@@ -8,6 +8,21 @@ const mutationContracts = Object.freeze({
         recovery: 'retry_same_payload',
         uncertainCode: 'SUBMISSION_UNAVAILABLE',
     }),
+    // Database RPCs available after the S4-09 migration; HTTP adapters belong to the feature cards.
+    checkoutBooking: Object.freeze({
+        rpc: 'checkout_booking',
+        operationKey: 'operationId',
+        expectedVersion: 'expectedUpdatedAt',
+        recovery: 'retry_same_payload',
+        uncertainCode: 'PICKUP_UNCERTAIN',
+    }),
+    submitReturn: Object.freeze({
+        rpc: 'submit_return_request',
+        operationKey: 'operationId',
+        expectedVersion: 'expectedUpdatedAt',
+        recovery: 'retry_same_payload',
+        uncertainCode: 'RETURN_UNCERTAIN',
+    }),
     reviewBooking: Object.freeze({
         rpc: 'review_booking',
         operationKey: null,
