@@ -2,13 +2,14 @@ const test = require('node:test');
 
 const assert = require('node:assert/strict');
 
-const { buildBookingEmail, classifySendError, createNotificationWorker, startNotificationWorker } = require('../notifications');
+const { buildBookingEmail, emailAppUrl, classifySendError, createNotificationWorker, startNotificationWorker } = require('../notifications');
 
 function payload(eventType = 'booking.submitted') {
     return {
         schemaVersion: 1,
         eventType,
         request: {
+            id: '94e56ef0-b7f3-4d95-b7f0-02230ad8d8fc',
             reference: 'REQ-TEST', subject: 'Chem 16', purpose: '<script>plain text</script>',
             pickupDate: '2026-11-30', returnDate: '2026-12-01', staffNotes: 'Partial allocation',
             denialReason: 'Unavailable',
@@ -46,7 +47,10 @@ function fixture(options = {}) {
         return options.sendResult ?? { accepted: ['test@example.invalid'], messageId: '<test-message>' };
     } };
 
-    const worker = createNotificationWorker({ supabase, transport, sender: 'sender@example.invalid' });
+    const worker = createNotificationWorker({
+        supabase, transport, sender: 'sender@example.invalid', appUrl: 'https://les.example.com',
+        pickupInstructions: 'Collect from the lab desk, 9 AM to 4 PM. Bring your university ID.',
+    });
 
     return { worker, calls, sent };
 }
@@ -63,6 +67,152 @@ test('booking templates use original quantities, separate approval from readines
     assert.match(buildBookingEmail(payload('booking.ready')).text, /ready for pickup from the laboratory/);
 
     assert.throws(() => buildBookingEmail(payload('unknown')), /INVALID/);
+});
+
+test('decision links contain only the request ID on the configured website and require owner sign-in', () => {
+    // The link identifies a booking; it does not grant access or carry a session.
+    for (const event of ['booking.approved', 'booking.denied']) {
+        const message = buildBookingEmail(payload(event), 'https://les.example.com');
+
+        assert.match(message.text, /https:\/\/les.example.com\/student\/requests\/94e56ef0-b7f3-4d95-b7f0-02230ad8d8fc/);
+
+        assert.match(message.text, /Sign in with the account that submitted/);
+
+        assert.doesNotMatch(message.text, /access_token|claimToken|test-token/);
+    }
+
+    assert.throws(() => buildBookingEmail({ ...payload('booking.denied'), request: { ...payload().request, denialReason: '' } }), /INVALID/);
+});
+
+test('website URL configuration blocks unsafe origins and requires an explicit production origin', () => {
+    assert.equal(emailAppUrl({}), 'http://localhost:5173');
+
+    assert.equal(emailAppUrl({ EMAIL_APP_URL: 'https://les.example.com/' }), 'https://les.example.com');
+
+    for (const configured of ['javascript:alert(1)', 'http://les.example.com', 'https://user:password@les.example.com',
+        'https://les.example.com/path', 'https://les.example.com/?token=secret', 'https://les.example.com/#token']) {
+        assert.throws(() => emailAppUrl({ EMAIL_APP_URL: configured }));
+    }
+
+    assert.throws(() => emailAppUrl({ NODE_ENV: 'production' }));
+});
+
+test('queued decisions reach SMTP with the configured link and their committed allocations or denial reason', async () => {
+    for (const event of ['booking.approved', 'booking.denied']) {
+        // Use an outbox snapshot with different requested and approved amounts.
+        const delivery = {
+            id: 'decision-delivery', claimToken: 'claim', recipientEmail: 'owner@example.invalid',
+            attemptCount: 1, payload: payload(event),
+        };
+
+        const { worker, sent, calls } = fixture({ delivery });
+
+        await worker.runOnce();
+
+        assert.equal(sent.length, 1);
+
+        assert.deepEqual(sent[0].to, { address: 'owner@example.invalid' });
+
+        assert.match(sent[0].text, /View your request: https:\/\/les.example.com\/student\/requests\//);
+
+        assert.match(sent[0].text, event === 'booking.approved' ? /Approved allocations:\n- Ethanol: 100 mL/ : /Reason: Unavailable/);
+
+        assert.equal(calls[1].args.p_status, 'accepted');
+    }
+});
+
+test('a malformed decision link is quarantined without sending an email', async () => {
+    const invalid = payload('booking.approved');
+
+    invalid.request.id = '../another-page?token=secret';
+
+    const { worker, sent, calls } = fixture({ delivery: {
+        id: 'decision-delivery', claimToken: 'claim', recipientEmail: 'owner@example.invalid',
+        attemptCount: 1, payload: invalid,
+    } });
+
+    await worker.runOnce();
+
+    assert.equal(sent.length, 0);
+
+    assert.equal(calls[1].args.p_status, 'cancelled');
+
+    assert.equal(calls[1].args.p_error_code, 'NOTIFICATION_PAYLOAD_INVALID');
+});
+
+test('Ready emails show prepared quantities, configured instructions and the owned request link', async () => {
+    // Readiness has its own message; it uses allocated stock rather than the larger original request.
+    const delivery = {
+        id: 'ready-delivery', claimToken: 'claim', recipientEmail: 'owner@example.invalid',
+        attemptCount: 1, payload: payload('booking.ready'),
+    };
+
+    const { worker, sent, calls } = fixture({ delivery });
+
+    await worker.runOnce();
+
+    assert.equal(sent.length, 1);
+
+    assert.match(sent[0].subject, /Booking ready for pickup/);
+
+    assert.match(sent[0].text, /Prepared allocations:\n- Ethanol: 100 mL/);
+
+    assert.doesNotMatch(sent[0].text, /125.5 mL|Wait for a ready-for-pickup notification/);
+
+    assert.match(sent[0].text, /Collect from the lab desk, 9 AM to 4 PM. Bring your university ID./);
+
+    assert.match(sent[0].text, /View your request: https:\/\/les.example.com\/student\/requests\//);
+
+    assert.equal(calls[1].args.p_status, 'accepted');
+});
+
+test('collection instructions stay out of approval emails and malformed Ready payloads are rejected', () => {
+    const instructions = 'Collect from Room 123.';
+
+    assert.doesNotMatch(buildBookingEmail(payload('booking.approved'), 'https://les.example.com', instructions).text,
+        /Collection instructions:|Room 123/);
+
+    const invalid = payload('booking.ready');
+
+    invalid.request.id = '../another-request';
+
+    assert.throws(() => buildBookingEmail(invalid), /NOTIFICATION_PAYLOAD_INVALID/);
+
+    assert.throws(() => buildBookingEmail(payload('booking.ready'), 'https://les.example.com', 'x'.repeat(2001)),
+        /PICKUP_INSTRUCTIONS/);
+});
+
+test('a rejected Ready email records a retryable delivery without repeating its booking transition', async () => {
+    // The worker may finish a delivery; it must never call the booking or stock mutation again.
+    const { worker, calls, sent } = fixture({
+        delivery: { id: 'ready-delivery', claimToken: 'claim', recipientEmail: 'owner@example.invalid',
+            attemptCount: 1, payload: payload('booking.ready') },
+        sendError: { responseCode: 451 },
+    });
+
+    await worker.runOnce();
+
+    assert.equal(sent.length, 1);
+
+    assert.deepEqual(calls.map(({ name }) => name), ['claim_notification', 'finish_notification']);
+
+    assert.equal(calls[1].args.p_status, 'failed');
+
+    assert.equal(calls[1].args.p_error_code, 'SMTP_TEMPORARY_REJECTION');
+});
+
+test('staff booking alerts include a protected link and requested quantities on the configured website', async () => {
+    const { worker, sent } = fixture();
+
+    await worker.runOnce();
+
+    assert.match(sent[0].text, /Review booking: https:\/\/les.example.com\/inventory\/admin\?request=94e56ef0-b7f3-4d95-b7f0-02230ad8d8fc/);
+
+    assert.match(sent[0].text, /125.5 mL/);
+
+    assert.match(sent[0].text, /Sign in with an authorized staff account/);
+
+    assert.doesNotMatch(sent[0].text, /access_token|claimToken/);
 });
 
 test('worker saves acceptance only after SMTP accepts and never treats it as inbox delivery', async () => {

@@ -8,5 +8,10 @@ export function loginDestination(role, from) {
         return from
     }
 
+    if (['admin', 'lab_aid'].includes(role) && typeof from === 'string'
+        && /^\/inventory\/admin\?request=[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(from)) {
+        return from
+    }
+
     return homeForRole(role)
 }

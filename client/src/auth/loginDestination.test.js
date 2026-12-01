@@ -24,3 +24,19 @@ test('untrusted redirect destinations cannot leave the app or bypass role routin
         assert.equal(loginDestination('student', destination), '/student/home')
     }
 })
+
+
+test('staff alert links survive sign-in only for authorized staff destinations', () => {
+    const destination = '/inventory/admin?request=94e56ef0-b7f3-4d95-b7f0-02230ad8d8fc'
+
+    assert.equal(loginDestination('admin', destination), destination)
+
+    assert.equal(loginDestination('lab_aid', destination), destination)
+
+    assert.equal(loginDestination('student', destination), '/student/home')
+
+    for (const invalid of [destination + '&redirect=https://evil.example', '/inventory/admin?request=invalid',
+        'https://evil.example' + destination, destination + '#token']) {
+        assert.equal(loginDestination('admin', invalid), '/inventory/admin')
+    }
+})

@@ -1,8 +1,10 @@
+const { getPickupInstructions } = require('../pickup');
+
 const { buildBookingEmail } = require('./templates');
 
 const { classifySendError } = require('./transport');
 
-function createNotificationWorker({ supabase, transport, sender, intervalMs = 15000 }) {
+function createNotificationWorker({ supabase, transport, sender, appUrl = 'http://localhost:5173', pickupInstructions = getPickupInstructions(), intervalMs = 15000 }) {
     let timer;
 
     let running;
@@ -37,7 +39,7 @@ function createNotificationWorker({ supabase, transport, sender, intervalMs = 15
         let outcome;
 
         try {
-            message = buildBookingEmail(delivery.payload);
+            message = buildBookingEmail(delivery.payload, appUrl, pickupInstructions);
         } catch {
             outcome = { status: 'cancelled', code: 'NOTIFICATION_PAYLOAD_INVALID' };
         }

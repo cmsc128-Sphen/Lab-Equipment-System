@@ -238,3 +238,112 @@ duty eligibility, claim exclusivity, retry delay, current recipient resolution,
 token ownership and expired-claim quarantine. Fixtures roll back and send no mail.
 Server tests mock SMTP/database failures; these do not establish real multi-session
 concurrency, Gmail inbox delivery or future hosting connectivity.
+
+
+## Decision emails (S4-36)
+
+Approval and denial emails link to `/student/requests/<request UUID>` on the
+configured frontend. Set `EMAIL_APP_URL` in `server/.env` to the website origin,
+for example `http://localhost:5173` locally or your deployed HTTPS origin.
+Production requires an explicit value. Paths, query strings, fragments and
+embedded credentials are rejected. Restart the server after changing it.
+This setting does not configure Supabase confirmation redirects or CORS.
+
+The URL identifies a request; it is not an authentication link. A signed-out
+student signs in and returns to the request. Another student's account cannot
+read it. The existing student request page and API enforce ownership; no new
+public receipt endpoint or duplicate page is needed.
+
+Approval lists the committed allocations and explicitly tells students to wait
+for readiness. Denial includes the saved reason. These messages use the durable
+outbox snapshot, not the current button state. SMTP failure does not undo a
+committed decision; retryable failures and uncertain outcomes keep their existing
+queue handling. Ready messages use the separate S4-37 template described below.
+
+Before marking S4-36 Done, record these checks separately:
+
+1. Run `npm test` for template/worker, owner-access and isolated database checks;
+   run `npm run test:browser` for the sign-in/request-link and account-switch flow.
+2. In a controlled test booking, approve a partial allocation and deny a separate
+   request. Verify one decision event/delivery per transition and the persisted
+   allocations or reason after refreshing. Do not use real laboratory records.
+3. With sending explicitly enabled, confirm the two actual messages arrive in the
+   owner's inbox or spam folder, contain the expected link and saved content, and
+   open correctly after sign-in. Check another account is denied access.
+4. Record mailbox observations separately from SMTP acceptance. Automated tests
+   use isolated data and mock SMTP; they do not establish hosted migration state,
+   live database concurrency or real inbox delivery.
+
+
+## Ready-for-pickup emails (S4-37)
+
+The existing committed Ready transition queues a separate `booking.ready` event.
+The worker now includes the prepared allocations, request reference, configured
+collection instructions and the same owner-protected request link as decision
+emails. Approval still tells the student to wait; only Ready invites collection.
+
+Set the lab's confirmed collection information in `server/.env`, then restart:
+
+```dotenv
+EMAIL_APP_URL=http://localhost:5173
+PICKUP_INSTRUCTIONS="Collect from laboratory staff. Bring your university ID and request reference."
+```
+
+`PICKUP_INSTRUCTIONS` is shared with the student Ready receipt and accepts up to
+2,000 plain-text characters. It is read from server configuration, not from the
+student's request. Restart after changing it. Queued emails use the configured
+instructions at dispatch; messages already accepted by Gmail are not resent.
+
+To verify S4-36 and S4-37 together, approve a controlled booking with a partial
+allocation. Confirm the approval message says to wait and lists the allocation.
+Then mark it Ready and confirm a separate message contains the prepared amount,
+collection instructions and a working owned-request link. Deny a second booking
+and verify its saved reason in the denial email. Record inbox/spam observations
+separately from SMTP acceptance. Automated SQL checks cover repeated Ready actions
+and outbox rollback; worker tests cover retryable SMTP failure without repeating
+the booking transition. No live message was sent by these tests.
+
+Delivery outcomes remain in the notification queue independently of the saved
+booking status. There is no delivery-reconciliation UI yet; uncertain or exhausted
+deliveries require operator review as described above.
+
+
+## Staff booking alerts and return integration (S4-38)
+
+New-booking emails now include a role-protected review link:
+`/inventory/admin?request=<request UUID>`. `EMAIL_APP_URL` supplies its origin.
+Staff sign-in preserves this exact local destination. The review workspace loads
+the referenced request directly, even when it is absent from the current queue
+page. Students cannot enter the staff workspace; an unavailable reference shows
+an error rather than silently selecting a different booking.
+
+The existing active/verified/on-duty eligibility, waiting unassigned alerts,
+atomic duty assignment, retry leases and uncertain-outcome handling are reused.
+Opening or refreshing a link does not send mail or mutate stock. Isolated SQL
+checks cover those queue rules; browser tests cover login, pagination-independent
+request access, role restrictions and missing references.
+
+S4-38 remains partial until S4-26 supplies a committed return submission. There
+is currently no return-submission API/table and the staff return route is a
+placeholder. Do not generate return mail from a button click, manufacture a return
+record, or treat `return_pending` alone as a unique physical return submission.
+
+The S4-26/S4-09 integration must supply these boundaries before return alerts can
+be connected:
+
+- A durable return-submission UUID/reference, parent booking ID, owning student,
+  and submitted reusable item quantities. Each later partial return is a distinct
+  submission; retries reuse its identity.
+- Queue `return.submitted` in the same transaction as the validated return, using
+  its submission UUID as `occurrence_id`. Snapshot the saved reference and lines;
+  submitting a return must not replenish stock.
+- Reuse staff recipient eligibility and the atomic waiting-alert fallback. Extend
+  the Gmail claim allowlist and add the return template only when its real payload
+  contract exists; the current worker supports booking events only.
+- Link to the actual protected staff return inspection view, preserve that link
+  across staff login, and test unauthorized access and unavailable references.
+- Verify partial returns, duplicate submissions, simultaneous duty changes, SMTP
+  failure/recovery and real inbox receipt without repeating any stock operation.
+
+No return producer, return dispatch, hosted schema change or real email send is
+introduced by the staff booking-link work.
