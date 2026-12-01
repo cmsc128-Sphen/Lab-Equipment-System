@@ -160,3 +160,12 @@ Before handoff, verify editing/add/remove, required-field errors, decimal
 chemical quantities, invalid equipment quantities, failed submissions with
 preserved values, repeat clicks, Pending confirmation, keyboard dialog dismissal
 and mobile layouts. Real Supabase persistence/access checks await Marc/JD.
+
+## Editing a Pending request
+
+`StudentEditRoute` preloads the saved request and passes `revision = { reference, onDone }`
+to `BookingPage` for edit copy and navigation. An unresolved PUT is stored at
+`lab-equipment-booking-edit:<encoded userId>` with its exact body, operation ID,
+expected version, and displayed items. Check request status replays that body
+after a reload or reauthentication. Discard changes reloads the saved request.
+A stale save displays the current saved version while keeping the student's edits.

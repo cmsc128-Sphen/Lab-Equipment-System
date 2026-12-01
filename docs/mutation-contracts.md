@@ -29,6 +29,7 @@ These differences are deliberate and remain unchanged by the modular refactor.
 | Operation | HTTP input identity/version | Success | Unknown outcome / recovery |
 | --- | --- | --- | --- |
 | Submit booking | `submissionKey`; no expected version | 201 new or 200 replay; `{id,reference,status,createdAt}` | 503 `SUBMISSION_UNAVAILABLE`; resend identical original payload/key |
+| Revise own Pending booking | `PUT /api/bookings/:id`; `operationId` + `expectedUpdatedAt` | 200 `{id,reference,status,updatedAt,revision,replayed}` | 503 `REVISION_UNAVAILABLE`; resend identical payload/key/version |
 | Staff decision | Path request ID and `updatedAt`; no operation key | 204, no JSON body | 503 `DECISION_UNAVAILABLE`; refresh and reconcile state before another decision |
 | Adjust stock | Path item ID, `operationId`, `expectedUpdatedAt` | 200 `{ok:true,result:{itemId,stock,updatedAt,replayed}}` | 503 `ADJUST_UNCERTAIN`; resend identical original payload/key/version |
 | Create item | Unique `code`; no operation key/version | 201 `{ok:true,item:{id,code,name}}` | 503 `CREATE_FAILED`; look up the submitted code before retrying |

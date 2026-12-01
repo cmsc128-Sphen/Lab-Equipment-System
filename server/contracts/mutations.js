@@ -8,6 +8,13 @@ const mutationContracts = Object.freeze({
         recovery: 'retry_same_payload',
         uncertainCode: 'SUBMISSION_UNAVAILABLE',
     }),
+    reviseBooking: Object.freeze({
+        rpc: 'revise_booking',
+        operationKey: 'operationId',
+        expectedVersion: 'expectedUpdatedAt',
+        recovery: 'retry_same_payload',
+        uncertainCode: 'REVISION_UNAVAILABLE',
+    }),
     reviewBooking: Object.freeze({
         rpc: 'review_booking',
         operationKey: null,

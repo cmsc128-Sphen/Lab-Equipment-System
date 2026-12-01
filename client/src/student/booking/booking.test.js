@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { bookingPayload, isUncertainFailure, manilaToday, recheckErrors, reconcileDraft, refreshDraft, validateBooking } from './booking.js'
+import { bookingPayload, isUncertainFailure, manilaToday, recheckErrors, reconcileDraft, refreshDraft, sameBookingContent, validateBooking } from './booking.js'
 import { createRequestSubmitter } from '../../services/bookingRequests.js'
 import { readBookingDraft, writeBookingDraft } from '../inventoryCart.js'
 
@@ -320,4 +320,36 @@ test('reopening after a lost response sends the same request body and returns th
 test('a reused key with changed details surfaces the server conflict code', async () => {
   const submit = createRequestSubmitter({ endpoint: '/api/bookings', getAccessToken: async () => 'token', fetchImpl: async () => new Response(JSON.stringify({ error: { code: 'BOOKING_SUBMISSION_CONFLICT', message: 'This submission key was already used for a different request.' } }), { status: 409 }) })
   await assert.rejects(submit({}), (error) => error.code === 'BOOKING_SUBMISSION_CONFLICT')
+})
+
+test('the request submitter accepts PUT and an endpoint selected from the payload', async () => {
+  const payload = { operationId: 'test-operation', subject: 'Revised subject' }
+  const submit = createRequestSubmitter({
+    method: 'PUT',
+    endpoint: (body) => `/api/bookings/${body.operationId}`,
+    getAccessToken: async () => 'test-token',
+    fetchImpl: async (url, options) => {
+      assert.equal(url, '/api/bookings/test-operation')
+      assert.equal(options.method, 'PUT')
+      assert.equal(options.body, JSON.stringify(payload))
+      return Response.json({ reference: 'REQ-TEST', status: 'Pending' })
+    },
+  })
+
+  assert.deepEqual(await submit(payload), { reference: 'REQ-TEST', status: 'Pending' })
+})
+
+test('unchanged revisions compare trimmed text, custom purpose and item quantities independent of order', () => {
+  const payload = bookingPayload({ ...form, purpose: 'Other', purposeOther: ' Custom purpose ' }, [equipment, chemical], 'edit-key')
+  const request = {
+    ...form,
+    subject: ` ${form.subject} `,
+    purpose: ' Custom purpose ',
+    items: [{ itemId: chemical.id, quantity: 25 }, { itemId: equipment.id, quantity: 200 }],
+  }
+
+  assert.equal(sameBookingContent(payload, request), true)
+  assert.equal(sameBookingContent({ ...payload, subject: ' Changed subject ' }, request), false)
+  assert.equal(sameBookingContent({ ...payload, purpose: 'Research' }, request), false)
+  assert.equal(sameBookingContent({ ...payload, items: [{ ...payload.items[0], quantity: 300 }, payload.items[1]] }, request), false)
 })

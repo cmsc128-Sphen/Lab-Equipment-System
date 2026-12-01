@@ -4,7 +4,7 @@ const { createAuthenticationMiddleware, requireRoles } = require('../auth');
 
 const { listStudentBookings, getStudentSummary, listStudentHistory, getStudentBooking, listStaffBookings, getStaffBooking } = require('./queries');
 
-const { submitBooking, reviewBooking } = require('./commands');
+const { submitBooking, reviseBooking, reviewBooking } = require('./commands');
 
 function createBookingsRouter(authenticate = createAuthenticationMiddleware()) {
     const router = express.Router();
@@ -22,6 +22,8 @@ function createBookingsRouter(authenticate = createAuthenticationMiddleware()) {
     router.get('/bookings/history', listStudentHistory);
 
     router.get('/bookings/:id', getStudentBooking);
+
+    router.put('/bookings/:id', reviseBooking);
 
     router.get('/admin/bookings', listStaffBookings);
 

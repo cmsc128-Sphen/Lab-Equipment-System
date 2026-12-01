@@ -33,6 +33,7 @@ function toRequest(row) {
     borrowDate: row.borrow_date,
     returnDate: row.return_date,
     createdAt: row.created_at,
+    updatedAt: row.updated_at,
     statusKey: row.status,
     status: studentRequestStatuses[row.status],
     staffNotes: row.staff_notes || '',
@@ -56,6 +57,8 @@ function toItems(lines) {
 
     return {
       id: line.id,
+      itemId: typeof line.item_id === 'string' ? line.item_id : undefined,
+      quantity: line.qty_requested,
       name: line.item_name,
       unit: line.unit,
       requested: line.qty_requested / 100,
@@ -168,6 +171,7 @@ export function createStudentRequestClient({ getAccessToken, fetchImpl = fetch }
 
       const body = await request(`/${encodeURIComponent(id)}`, options)
       if (!validRequest(body?.request) || body.request.id !== id
+        || typeof body.request.updated_at !== 'string'
         || (body.request.pickup_instructions != null && typeof body.request.pickup_instructions !== 'string')) {
         throw new Error('The request service returned invalid request details.')
       }

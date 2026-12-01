@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { bookingPayload, isUncertainFailure, manilaToday, recheckErrors, reconcileDraft, validateBooking } from './booking.js'
+import { bookingPayload, isUncertainFailure, manilaToday, purposes, recheckErrors, reconcileDraft, validateBooking } from './booking.js'
 import './BookingPage.css'
 
 const PAGE_SIZE = 8
 const blankForm = { studentId: '', subject: '', purpose: '', purposeOther: '', borrowDate: '', returnDate: '' }
-const purposes = ['Laboratory experiment', 'Course requirement', 'Thesis', 'Research', 'Other']
 
 /** Inventory: { id, name, category: 'equipment'|'chemical', unit, available, quantity? }.
  * inventoryStatus is 'loading', 'loaded' or 'failed'; only a successful load reconciles the draft.
@@ -14,10 +13,11 @@ const purposes = ['Laboratory experiment', 'Course requirement', 'Thesis', 'Rese
  * savedForm restores { form, submissionKey, attempt }; attempt is the unresolved payload or null.
  * onFormChange(form, submissionKey, attempt) saves the draft synchronously and returns false on storage failure.
  * It receives a null form once confirmed. onDiscardDraft() clears the stored draft and cart.
+ * revision is { reference, onDone } for a Pending request edit; onDone returns to the saved request.
  * draftUnreadable requires discarding the saved draft before starting a new request.
  * onStockChanged() reloads inventory after the server reports changed stock; onSignIn() starts a new sign-in.
  */
-export default function BookingPage({ initialItems = [], inventory = [], inventoryStatus = inventory.length ? 'loaded' : 'loading', inventoryNote = '', draftNote = '', draftUnreadable = false, borrower = {}, savedForm = null, submitRequest, onChooseItems, onDraftChange, onFormChange, onDiscardDraft, onStockChanged, onSignIn, demo = false }) {
+export default function BookingPage({ initialItems = [], inventory = [], inventoryStatus = inventory.length ? 'loaded' : 'loading', inventoryNote = '', draftNote = '', draftUnreadable = false, borrower = {}, savedForm = null, submitRequest, onChooseItems, onDraftChange, onFormChange, onDiscardDraft, onStockChanged, onSignIn, revision, demo = false }) {
   const [form, setForm] = useState({ ...blankForm, ...savedForm?.form, studentId: borrower.studentId ?? '' })
   const [items, setItems] = useState(() => initialItems.map((item) => ({ ...item, quantity: String(item.quantity ?? 1) })))
   const [errors, setErrors] = useState({})
@@ -46,7 +46,7 @@ export default function BookingPage({ initialItems = [], inventory = [], invento
   // Refresh stock, names and units from inventory once it loads; availability stays advisory until the server checks it.
   if (!attempt && inventoryStatus === 'loaded' && inventory !== refreshedFrom) {
     setRefreshedFrom(inventory)
-    const { items: refreshed, errors: refreshedErrors, failure: refreshFailure } = reconcileDraft(form, items, inventory, stockCheck)
+    const { items: refreshed, errors: refreshedErrors, failure: refreshFailure } = reconcileDraft(form, items, inventory, stockCheck, Boolean(revision))
     setItems(refreshed)
     if (refreshedErrors !== null) setErrors(refreshedErrors)
     if (refreshFailure !== null) setFailure(refreshFailure)
@@ -139,7 +139,9 @@ export default function BookingPage({ initialItems = [], inventory = [], invento
       if (!attempt && onFormChange) {
         // Without a saved copy, a lost response could not be recovered after closing the tab, so nothing is sent.
         if (onFormChange(form, submissionKey.current, payload) === false) {
-          const error = new Error("Your request wasn't sent because this browser couldn't save a copy of it. Allow this site to store data (or leave private browsing), then submit again.")
+          const error = new Error(revision
+            ? "Your changes weren't sent because this browser couldn't save a copy. Allow this site to store data, then save again."
+            : "Your request wasn't sent because this browser couldn't save a copy of it. Allow this site to store data (or leave private browsing), then submit again.")
           error.code = 'BOOKING_DRAFT_UNSAVED'
           throw error
         }
@@ -159,7 +161,7 @@ export default function BookingPage({ initialItems = [], inventory = [], invento
         if (bookingForm.current) onFormChange?.(form, submissionKey.current, null)
       }
       // The server's text for this case is written for developers; tell the student what happened instead.
-      if (error?.code === 'BOOKING_SUBMISSION_CONFLICT') setFailure('This request was already saved before your latest changes. Your changes were not included.')
+      if (!revision && error?.code === 'BOOKING_SUBMISSION_CONFLICT') setFailure('This request was already saved before your latest changes. Your changes were not included.')
       if (['BOOKING_STOCK_EXCEEDED', 'BOOKING_ITEM_UNAVAILABLE'].includes(error?.code) && onStockChanged) {
         setFailure('Stock changed since you added these items. Updating current stock; if nothing changes, reload the page.')
         setStockCheck(true)
@@ -187,6 +189,10 @@ export default function BookingPage({ initialItems = [], inventory = [], invento
   }
 
   function discardDraft() {
+    if (revision) {
+      if (!inFlight.current && window.confirm('Discard your changes? Your saved request stays as it is.')) onDiscardDraft?.()
+      return
+    }
     if (inFlight.current || !window.confirm('Discard this draft? If your last request was saved, it stays in My Requests. Check there before you submit again.')) return
     discardedForm.current = resetDraft()
     onDiscardDraft?.()
@@ -218,8 +224,8 @@ export default function BookingPage({ initialItems = [], inventory = [], invento
   return <div className="booking-app">
     <main id="booking" className="booking-page">
       <div className="booking-heading">
-        <h1>Book lab equipment</h1>
-        <p>Enter your class details and choose the items you need. Lab staff review every request before pickup.</p>
+        <h1>{revision ? `Edit request ${revision.reference}` : 'Book lab equipment'}</h1>
+        <p>{revision ? "Change any detail or item while lab staff haven't reviewed it yet. Your reference stays the same." : 'Enter your class details and choose the items you need. Lab staff review every request before pickup.'}</p>
       </div>
       {demo && <p className="demo-notice" role="note"><span aria-hidden="true">i</span>Booking preview with sample inventory. Demo submissions are not saved to the lab database.</p>}
       {draftNote && <div className={draftUnreadable ? 'booking-feedback booking-recovery' : 'demo-notice'} ref={draftFeedback} tabIndex={-1} role="alert">
@@ -227,11 +233,11 @@ export default function BookingPage({ initialItems = [], inventory = [], invento
         {draftUnreadable && <p><button type="button" className="text-button danger" onClick={discardDraft}>Discard draft</button></p>}
       </div>}
       {recovering && <div className="booking-feedback booking-recovery" ref={recoveryFeedback} tabIndex={-1} role="alert">
-        <strong>We couldn't confirm your last request</strong>
-        <p>It may already be saved. Check its status to get your reference number. Your details are locked so the same request is checked, not a changed one.</p>
+        <strong>{revision ? "We couldn't confirm your changes were saved" : "We couldn't confirm your last request"}</strong>
+        <p>{revision ? 'They may already be saved. Check their status before making more changes. Your details are locked so the same changes are checked.' : 'It may already be saved. Check its status to get your reference number. Your details are locked so the same request is checked, not a changed one.'}</p>
         {failure && <p>{failure}</p>}
         {failureCode === 'SESSION_EXPIRED' && onSignIn && <p><button type="button" className="text-button" disabled={Boolean(submitting)} onClick={onSignIn}>Sign in again</button></p>}
-        <button type="button" className="text-button danger" disabled={Boolean(submitting)} onClick={discardDraft}>Discard draft</button>
+        <button type="button" className="text-button danger" disabled={Boolean(submitting)} onClick={discardDraft}>{revision ? 'Discard changes' : 'Discard draft'}</button>
       </div>}
       <form ref={bookingForm} onSubmit={submit} noValidate aria-busy={Boolean(submitting)}>
         <div className="booking-workspace">
@@ -239,7 +245,7 @@ export default function BookingPage({ initialItems = [], inventory = [], invento
             <div className="card-heading"><h2 id="details-heading">Request details</h2></div>
             <div className="card-body">
               {field('studentId', 'Student ID', 'text', { autoComplete: 'off', readOnly: true })}
-              {field('subject', 'Subject', 'text', { maxLength: 160, placeholder: 'e.g. Chem 16' })}
+              {field('subject', 'Subject', 'text', { maxLength: revision ? 200 : 160, placeholder: 'e.g. Chem 16' })}
               <div className="booking-field">
                 <label htmlFor="purpose">Purpose</label>
                 <div className="purpose-input"><select id="purpose" name="purpose" value={form.purpose} onChange={changeField} required disabled={locked} className={form.purpose ? '' : 'is-placeholder'} aria-invalid={Boolean(errors.purpose)} aria-describedby={errors.purpose ? 'purpose-error' : undefined}>
@@ -250,7 +256,7 @@ export default function BookingPage({ initialItems = [], inventory = [], invento
                 </div>
                 {errors.purpose && <span className="field-error" id="purpose-error">{errors.purpose}</span>}
               </div>
-              {form.purpose === 'Other' && field('purposeOther', 'Specify purpose', 'text', { maxLength: 500, placeholder: 'e.g. Science fair project' })}
+              {form.purpose === 'Other' && field('purposeOther', 'Specify purpose', 'text', { maxLength: revision ? 2000 : 500, placeholder: 'e.g. Science fair project' })}
               <div className="booking-dates">
                 {field('borrowDate', 'Borrowing date', 'date', { min: manilaToday() })}
                 {field('returnDate', 'Return date', 'date', { min: form.borrowDate || manilaToday() })}
@@ -270,7 +276,9 @@ export default function BookingPage({ initialItems = [], inventory = [], invento
                 {(editing === item.id || errors[`item-${item.id}`]) && <div className="item-editor" id={`editor-${item.id}`}>
                   <label htmlFor={`quantity-${item.id}`}>Quantity ({item.unit})</label>
                   <input id={`quantity-${item.id}`} type="number" min="0" step={item.unit === 'pcs' ? '1' : '0.01'} value={item.quantity} disabled={locked} aria-invalid={Boolean(errors[`item-${item.id}`])} aria-describedby={`stock-${item.id}${errors[`item-${item.id}`] ? ` error-${item.id}` : ''}`} onChange={(event) => changeItems(items.map((entry) => entry.id === item.id ? { ...entry, quantity: event.target.value } : entry))} />
-                  <small id={`stock-${item.id}`}>{item.available} {item.unit} in stock</small>
+                  <small id={`stock-${item.id}`}>{revision && item.available === undefined
+                    ? (inventoryStatus === 'failed' ? 'Current stock could not be loaded.' : 'Loading current stock…')
+                    : `${item.available} ${item.unit} in stock`}</small>
                   <button type="button" className="text-button danger" disabled={locked} onClick={() => changeItems(items.filter((entry) => entry.id !== item.id))}>Remove<span className="booking-sr-only"> {item.name}</span></button>
                   {errors[`item-${item.id}`] && <span className="field-error" id={`error-${item.id}`}>{errors[`item-${item.id}`]}</span>}
                 </div>}
@@ -279,12 +287,12 @@ export default function BookingPage({ initialItems = [], inventory = [], invento
             </div>
             <div className="booking-actions">
               <p className="availability-note">{submitRequest ? 'Stock is checked again when you submit.' : 'Select items and edit quantities. Request submission is not available yet.'}</p>
-              <button type="submit" className={recovering ? 'book-button booking-recovery' : 'book-button'} disabled={Boolean(submitting || confirmation || draftUnreadable)}>{submitting === 'checking' ? 'Checking…' : submitting ? 'Submitting…' : confirmation ? 'Submitted' : recovering ? 'Check request status' : 'Submit request'}</button>
+              <button type="submit" className={recovering ? 'book-button booking-recovery' : 'book-button'} disabled={Boolean(submitting || confirmation || draftUnreadable)}>{submitting === 'checking' ? 'Checking…' : submitting ? (revision ? 'Saving…' : 'Submitting…') : confirmation ? (revision ? 'Saved' : 'Submitted') : recovering ? 'Check request status' : revision ? 'Save changes' : 'Submit request'}</button>
             </div>
           </section>
         </div>
         {!recovering && (Object.keys(errors).some((key) => errors[key]) || failure || confirmation) && <div className={`booking-feedback ${confirmation ? 'is-success' : ''}`} ref={feedback} tabIndex={-1} role={confirmation ? 'status' : 'alert'}>
-          {confirmation ? <><h2>{demo ? 'Demo request complete' : 'Request saved'}</h2><p>Reference: <strong>{confirmation.reference}</strong> · Status: <strong>{confirmation.status}</strong></p><p>{demo ? 'This is a preview confirmation. No request was sent to the lab.' : (confirmation.status === 'Pending' ? 'Your request is awaiting staff review.' : 'Lab staff have already reviewed this request.')}</p><button type="button" className="text-button" onClick={resetDraft}>Create another request</button></> : <><strong>{failure || 'Please check the following:'}</strong>{failureCode === 'SESSION_EXPIRED' && onSignIn && <p><button type="button" className="text-button" onClick={onSignIn}>Sign in again</button></p>}{failureCode === 'BOOKING_SUBMISSION_CONFLICT' && <p><button type="button" className="text-button" onClick={submitAsNewRequest}>Save my changes as a new request</button></p>}{Object.values(errors).some(Boolean) && <ul>{Object.entries(errors).filter(([, value]) => value).map(([key, value]) => <li key={key}><a href={`#${errorTarget(key)}`} onClick={(event) => { event.preventDefault(); document.getElementById(errorTarget(key))?.focus() }}>{key.startsWith('item-') ? `${items.find((item) => `item-${item.id}` === key)?.name}: ` : ''}{value}</a></li>)}</ul>}</>}
+          {confirmation ? <><h2>{revision ? 'Changes saved' : demo ? 'Demo request complete' : 'Request saved'}</h2><p>Reference: <strong>{confirmation.reference}</strong> · Status: <strong>{confirmation.status}</strong></p><p>{demo ? 'This is a preview confirmation. No request was sent to the lab.' : (confirmation.status === 'Pending' ? (revision ? 'Your updated request is awaiting staff review.' : 'Your request is awaiting staff review.') : 'Lab staff have already reviewed this request.')}</p><button type="button" className="text-button" onClick={revision ? revision.onDone : resetDraft}>{revision ? 'Back to request' : 'Create another request'}</button></> : <><strong>{failure || 'Please check the following:'}</strong>{failureCode === 'SESSION_EXPIRED' && onSignIn && <p><button type="button" className="text-button" onClick={onSignIn}>Sign in again</button></p>}{!revision && failureCode === 'BOOKING_SUBMISSION_CONFLICT' && <p><button type="button" className="text-button" onClick={submitAsNewRequest}>Save my changes as a new request</button></p>}{Object.values(errors).some(Boolean) && <ul>{Object.entries(errors).filter(([, value]) => value).map(([key, value]) => <li key={key}><a href={`#${errorTarget(key)}`} onClick={(event) => { event.preventDefault(); document.getElementById(errorTarget(key))?.focus() }}>{key.startsWith('item-') ? `${items.find((item) => `item-${item.id}` === key)?.name}: ` : ''}{value}</a></li>)}</ul>}</>}
         </div>}
       </form>
     </main>

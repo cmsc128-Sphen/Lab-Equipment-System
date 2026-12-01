@@ -19,10 +19,24 @@ const submissionErrors = {
     BOOKING_SUBMISSION_CONFLICT: [409, 'This submission key was already used for a different request. Keep the same key for an unchanged retry; use a new key for a new draft.'],
 };
 
+const revisionErrors = {
+    BOOKING_FORBIDDEN: [403, 'Only active student accounts can change booking requests.'],
+    BOOKING_INVALID: [400, 'The changes could not be read. Reload the page and try again.'],
+    BOOKING_DETAILS_INVALID: submissionErrors.BOOKING_DETAILS_INVALID,
+    BOOKING_DATES_INVALID: submissionErrors.BOOKING_DATES_INVALID,
+    BOOKING_ITEMS_INVALID: submissionErrors.BOOKING_ITEMS_INVALID,
+    BOOKING_ITEM_UNAVAILABLE: submissionErrors.BOOKING_ITEM_UNAVAILABLE,
+    BOOKING_STOCK_EXCEEDED: submissionErrors.BOOKING_STOCK_EXCEEDED,
+    BOOKING_NOT_FOUND: [404, 'Request not found.'],
+    BOOKING_NOT_EDITABLE: [409, 'Lab staff have already reviewed this request, so it can no longer be changed. Your changes were not saved.'],
+    BOOKING_EDIT_STALE: [409, 'This request changed after you opened it. Review the saved details, then save your changes again.'],
+    BOOKING_EDIT_CONFLICT: [409, "These changes don't match the save already in progress. Reload the request, then make your changes again."],
+};
+
 const submissionStatuses = {
     pending: 'Pending', approved: 'Approved', ready: 'Ready for pickup', denied: 'Disapproved',
     cancelled: 'Cancelled', claimed: 'Claimed', return_pending: 'Return pending', closed: 'Closed',
 };
 
 
-module.exports = { decisionErrors, submissionErrors, submissionStatuses };
+module.exports = { decisionErrors, submissionErrors, revisionErrors, submissionStatuses };
