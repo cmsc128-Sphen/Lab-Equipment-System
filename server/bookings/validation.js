@@ -40,4 +40,16 @@ function validDecision(requestId, body) {
         && (action !== 'approved' || validAllocations);
 }
 
-module.exports = { validSubmission, validRevision, validDecision };
+function validCancellation(requestId, body, { staff }) {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return false;
+
+    const allowedKeys = staff ? ['expectedUpdatedAt', 'reason', 'action'] : ['expectedUpdatedAt', 'reason'];
+
+    return typeof requestId === 'string' && uuidPattern.test(requestId)
+        && Object.keys(body).every((key) => allowedKeys.includes(key))
+        && validTimestamp(body.expectedUpdatedAt)
+        && ((!staff && body.reason === undefined) || (typeof body.reason === 'string' && body.reason.length <= 2000))
+        && (!staff || ['cancel', 'expire'].includes(body.action));
+}
+
+module.exports = { validSubmission, validRevision, validDecision, validCancellation };

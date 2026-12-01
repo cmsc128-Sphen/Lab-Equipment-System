@@ -99,6 +99,7 @@ test('student history client maps item-level records and sends server-side filte
       staffNotes: '',
       denialReason: '',
       pickupInstructions: '',
+      cancellation: null,
     },
   })
   assert.equal(result.total, 9)
@@ -200,4 +201,57 @@ test('receipt errors distinguish expired sessions from unavailable or other-owne
   const missing = clientWith(async () => Response.json({ error: { message: 'Private owner details' } }, { status: 404 }))
 
   await assert.rejects(missing.loadDetail(requestRow.id), { code: 'BOOKING_NOT_FOUND', message: 'Request not found.' })
+})
+
+test('student detail maps saved cancellation attribution and tolerates older records', async () => {
+  const at = '2026-11-20T08:00:00.123456Z'
+  const detail = { ...requestRow, status: 'cancelled', updated_at: at, items: [] }
+  const client = clientWith(async () => Response.json({ request: detail }))
+
+  assert.equal((await client.loadDetail(requestRow.id)).cancellation, null)
+
+  Object.assign(detail, { cancellation_kind: 'cancelled', cancelled_at: at, cancelled_by_owner: true })
+  assert.deepEqual((await client.loadDetail(requestRow.id)).cancellation, {
+    kind: 'cancelled', reason: '', at, byOwner: true,
+  })
+
+  Object.assign(detail, { cancellation_kind: 'expired', cancellation_reason: 'Unclaimed', cancelled_by_owner: false })
+  assert.deepEqual((await client.loadDetail(requestRow.id)).cancellation, {
+    kind: 'expired', reason: 'Unclaimed', at, byOwner: false,
+  })
+})
+
+test('student cancellation posts the loaded version and reason with the current token', async () => {
+  const input = { expectedUpdatedAt: '2026-11-20T08:00:00.123456Z', reason: 'Plans changed' }
+  const result = { id: requestRow.id, status: 'Cancelled', kind: 'cancelled', released: 0 }
+  const calls = []
+  const client = clientWith(async (url, options) => {
+    calls.push({ url, options })
+    return Response.json(result)
+  })
+
+  assert.deepEqual(await client.cancel(requestRow.id, input), result)
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].url, '/api/bookings/request-1/cancel')
+  assert.equal(calls[0].options.method, 'POST')
+  assert.equal(calls[0].options.headers.Authorization, 'Bearer session-token')
+  assert.equal(calls[0].options.headers['Content-Type'], 'application/json')
+  assert.deepEqual(JSON.parse(calls[0].options.body), input)
+})
+
+test('student cancellation keeps API errors and requires refresh after an uncertain response', async () => {
+  const cancel = (client) => client.cancel(requestRow.id, { expectedUpdatedAt: requestRow.created_at, reason: '' })
+  const conflict = { code: 'BOOKING_NOT_CANCELLABLE', message: 'This request can no longer be cancelled.' }
+  await assert.rejects(cancel(clientWith(async () => Response.json({ error: conflict }, { status: 409 }))), conflict)
+
+  for (const fetchImpl of [
+    async () => { throw new Error('Private network detail') },
+    async () => new Response('not JSON', { status: 200 }),
+    async () => Response.json({ error: { message: 'Private provider text' } }, { status: 503 }),
+  ]) {
+    await assert.rejects(cancel(clientWith(fetchImpl)), {
+      code: 'CANCEL_UNAVAILABLE',
+      message: "We couldn't confirm the cancellation. Refresh to see the current status before trying again.",
+    })
+  }
 })

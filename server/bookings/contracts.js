@@ -33,10 +33,21 @@ const revisionErrors = {
     BOOKING_EDIT_CONFLICT: [409, "These changes don't match the save already in progress. Reload the request, then make your changes again."],
 };
 
+const cancellationErrors = {
+    BOOKING_FORBIDDEN: [403, 'Your account cannot cancel this request.'],
+    BOOKING_INVALID: [400, 'The cancellation could not be read. Refresh and try again.'],
+    BOOKING_NOT_FOUND: [404, 'Request not found.'],
+    BOOKING_NOT_CANCELLABLE: [409, 'This request can no longer be cancelled. Refresh to see its current status.'],
+    BOOKING_CONFLICT: [409, 'This request changed after you opened it. Refresh, then try again.'],
+    BOOKING_REASON_REQUIRED: [400, 'Enter a reason before cancelling this booking.'],
+    BOOKING_PICKUP_NOT_DUE: [409, 'This booking can be expired only after its pickup date has passed.'],
+    BOOKING_STOCK_INCONSISTENT: [409, "Stock records for this booking don't match. Nothing was released. Ask an admin to check the item balances."],
+};
+
 const submissionStatuses = {
     pending: 'Pending', approved: 'Approved', ready: 'Ready for pickup', denied: 'Disapproved',
     cancelled: 'Cancelled', claimed: 'Claimed', return_pending: 'Return pending', closed: 'Closed',
 };
 
 
-module.exports = { decisionErrors, submissionErrors, revisionErrors, submissionStatuses };
+module.exports = { decisionErrors, submissionErrors, revisionErrors, cancellationErrors, submissionStatuses };

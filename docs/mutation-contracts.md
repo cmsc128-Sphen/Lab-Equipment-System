@@ -31,6 +31,8 @@ These differences are deliberate and remain unchanged by the modular refactor.
 | Submit booking | `submissionKey`; no expected version | 201 new or 200 replay; `{id,reference,status,createdAt}` | 503 `SUBMISSION_UNAVAILABLE`; resend identical original payload/key |
 | Revise own Pending booking | `PUT /api/bookings/:id`; `operationId` + `expectedUpdatedAt` | 200 `{id,reference,status,updatedAt,revision,replayed}` | 503 `REVISION_UNAVAILABLE`; resend identical payload/key/version |
 | Staff decision | Path request ID and `updatedAt`; no operation key | 204, no JSON body | 503 `DECISION_UNAVAILABLE`; refresh and reconcile state before another decision |
+| Cancel own Pending booking | `POST /api/bookings/:id/cancel`; `expectedUpdatedAt`; no operation key | 200 `{id,reference,status,kind,updatedAt,released}` | 503 `CANCEL_UNAVAILABLE`; refresh before retry |
+| Staff cancel / expire unclaimed booking | `POST /api/admin/bookings/:id/cancel`; `expectedUpdatedAt`; no operation key | 200 `{id,reference,status,kind,updatedAt,released}` | 503 `CANCEL_UNAVAILABLE`; refresh before retry |
 | Adjust stock | Path item ID, `operationId`, `expectedUpdatedAt` | 200 `{ok:true,result:{itemId,stock,updatedAt,replayed}}` | 503 `ADJUST_UNCERTAIN`; resend identical original payload/key/version |
 | Create item | Unique `code`; no operation key/version | 201 `{ok:true,item:{id,code,name}}` | 503 `CREATE_FAILED`; look up the submitted code before retrying |
 | Set own duty | Explicit `isOnDuty` boolean | 200 saved profile ID, duty and assignment counts | 503 `DUTY_UNAVAILABLE`; refresh/retry the same desired boolean, never invert blindly |

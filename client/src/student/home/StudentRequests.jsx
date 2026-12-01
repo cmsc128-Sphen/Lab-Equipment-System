@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { Link, useNavigate, useParams } from 'react-router'
 
@@ -336,6 +336,15 @@ function RequestDetail({ requestId }) {
 
     const [refresh, setRefresh] = useState(0)
 
+    const [confirming, setConfirming] = useState(false)
+    const [reason, setReason] = useState('')
+    const [cancelling, setCancelling] = useState(false)
+    const [cancellationFeedback, setCancellationFeedback] = useState(null)
+    const cancelTrigger = useRef(null)
+    const confirmHeading = useRef(null)
+    const feedback = useRef(null)
+    const restoreCancelFocus = useRef(false)
+
     const currentResult = result?.id === requestId && result.version === refresh ? result : null
 
     const request = currentResult?.request ?? null
@@ -343,6 +352,8 @@ function RequestDetail({ requestId }) {
     const error = currentResult?.error ?? ''
 
     const loading = currentResult === null
+
+    const refreshRequired = cancellationFeedback?.code === 'CANCEL_UNAVAILABLE'
 
     useEffect(() => {
         const controller = new AbortController()
@@ -357,6 +368,54 @@ function RequestDetail({ requestId }) {
 
         return () => controller.abort()
     }, [requestId, refresh])
+
+    useEffect(() => {
+        if (confirming) {
+            confirmHeading.current?.focus()
+        } else if (restoreCancelFocus.current) {
+            restoreCancelFocus.current = false
+            cancelTrigger.current?.focus()
+        }
+    }, [confirming])
+
+    useEffect(() => {
+        if (!loading && cancellationFeedback) feedback.current?.focus()
+    }, [cancellationFeedback, loading])
+
+    function refreshRequest() {
+        setCancellationFeedback(null)
+        setRefresh((value) => value + 1)
+    }
+
+    function keepRequest() {
+        restoreCancelFocus.current = true
+        setConfirming(false)
+        setReason('')
+        if (!refreshRequired) setCancellationFeedback(null)
+    }
+
+    async function cancelRequest(event) {
+        event.preventDefault()
+        if (cancelling || refreshRequired) return
+
+        setCancelling(true)
+        setCancellationFeedback(null)
+
+        try {
+            await requestClient.cancel(request.id, { expectedUpdatedAt: request.updatedAt, reason })
+            setConfirming(false)
+            setReason('')
+            setCancellationFeedback({ message: 'Request cancelled.', role: 'status' })
+            setRefresh((value) => value + 1)
+        } catch (error) {
+            setCancellationFeedback({ message: error.message, code: error.code, role: 'alert' })
+            if (['BOOKING_NOT_CANCELLABLE', 'BOOKING_CONFLICT'].includes(error.code)) {
+                setRefresh((value) => value + 1)
+            }
+        } finally {
+            setCancelling(false)
+        }
+    }
 
     async function signInAgain() {
         try {
@@ -373,6 +432,22 @@ function RequestDetail({ requestId }) {
     return (
         <main className="student-dashboard">
             <Link className="student-back-home" to="/student/requests">‹ Back to My requests</Link>
+            {cancellationFeedback && (
+                <div>
+                    <p
+                        id="request-cancellation-feedback"
+                        className={cancellationFeedback.role === 'alert' ? 'student-dashboard-error' : 'student-receipt-notice'}
+                        role={cancellationFeedback.role}
+                        ref={feedback}
+                        tabIndex={-1}
+                    >{cancellationFeedback.message}</p>
+                    {refreshRequired && (
+                        <button className="student-secondary-link" type="button" onClick={refreshRequest} aria-describedby="request-cancellation-feedback">
+                            Refresh request
+                        </button>
+                    )}
+                </div>
+            )}
             {error && (
                 <div>
                     <p className="student-dashboard-error" role="alert">{error}</p>
@@ -391,10 +466,40 @@ function RequestDetail({ requestId }) {
                     <section className="student-dashboard-panel student-request-detail">
                         <div className="student-request-detail-heading">
                             <h2>Request details</h2>
-                            <button className="student-secondary-link" type="button" onClick={() => setRefresh((value) => value + 1)}>Refresh request</button>
+                            {!refreshRequired && <button className="student-secondary-link" type="button" disabled={cancelling} onClick={refreshRequest}>Refresh request</button>}
                             {request.statusKey === 'pending' && <Link className="student-secondary-link" to={`/student/requests/${encodeURIComponent(request.id)}/edit`}>Edit request</Link>}
+                            {request.statusKey === 'pending' && !confirming && (
+                                <button className="student-secondary-link student-cancel-button" type="button" ref={cancelTrigger} onClick={() => setConfirming(true)}>
+                                    Cancel request
+                                </button>
+                            )}
                             <StatusBadge statusKey={request.statusKey} label={request.status} />
                         </div>
+                        {request.statusKey === 'pending' && confirming && (
+                            <section className="student-cancel-confirmation" aria-labelledby="request-cancellation-title">
+                                <h3 id="request-cancellation-title" ref={confirmHeading} tabIndex={-1}>Cancel request {request.reference}?</h3>
+                                <p>Lab staff won't review it. This can't be undone.</p>
+                                <form onSubmit={cancelRequest}>
+                                    <label htmlFor="request-cancellation-reason">Reason (optional)</label>
+                                    <textarea id="request-cancellation-reason" className="student-filter-input" rows={3} maxLength={2000}
+                                        value={reason} onChange={(event) => setReason(event.target.value)} disabled={cancelling} />
+                                    <div className="student-cancel-actions">
+                                        <button className="student-secondary-link student-cancel-button" type="submit" disabled={cancelling || refreshRequired}>
+                                            {cancelling ? 'Cancelling…' : 'Cancel request'}
+                                        </button>
+                                        <button className="student-secondary-link" type="button" disabled={cancelling} onClick={keepRequest}>Keep request</button>
+                                    </div>
+                                </form>
+                            </section>
+                        )}
+                        {request.statusKey === 'cancelled' && request.cancellation && (
+                            <div className="student-receipt-notice">
+                                <p>{request.cancellation.kind === 'expired'
+                                    ? `Expired on ${formatStudentDate(manilaToday(new Date(request.cancellation.at)))} because it wasn't picked up by ${formatStudentDate(request.borrowDate)}.`
+                                    : `Cancelled by ${request.cancellation.byOwner ? 'you' : 'lab staff'} on ${formatStudentDate(manilaToday(new Date(request.cancellation.at)))}.`}</p>
+                                {request.cancellation.reason && <p className="student-cancellation-reason">Reason: {request.cancellation.reason}</p>}
+                            </div>
+                        )}
                         {request.statusKey === 'approved' && <p className="student-receipt-notice">Approved. Please wait for a ready-for-pickup notification before collecting your items.</p>}
                         {request.statusKey === 'ready' && (
                             <div className="student-receipt-notice">

@@ -9,6 +9,12 @@ export const studentRequestStatuses = {
   closed: 'Returned',
 }
 
+function cancellationUnavailable() {
+  return Object.assign(new Error("We couldn't confirm the cancellation. Refresh to see the current status before trying again."), {
+    code: 'CANCEL_UNAVAILABLE',
+  })
+}
+
 function validRequest(row) {
   return row && typeof row.id === 'string'
     && typeof row.request_no === 'string'
@@ -39,6 +45,10 @@ function toRequest(row) {
     staffNotes: row.staff_notes || '',
     denialReason: row.denial_reason || '',
     pickupInstructions: row.pickup_instructions ?? '',
+    cancellation: row.cancellation_kind ? {
+      kind: row.cancellation_kind, reason: row.cancellation_reason ?? '', at: row.cancelled_at,
+      byOwner: Boolean(row.cancelled_by_owner),
+    } : null,
   }
 }
 
@@ -80,7 +90,7 @@ function toHistoryRecord(record) {
 }
 
 export function createStudentRequestClient({ getAccessToken, fetchImpl = fetch }) {
-  async function request(path, { signal } = {}) {
+  async function request(path, { signal, cancellation } = {}) {
     const token = await getAccessToken()
     if (!token) throw Object.assign(new Error('Sign in again to view your requests.'), { code: 'UNAUTHENTICATED' })
 
@@ -92,14 +102,30 @@ export function createStudentRequestClient({ getAccessToken, fetchImpl = fetch }
       response = await fetchImpl(`/api/bookings${path}`, {
         signal: requestSignal,
         cache: 'no-store',
-        headers: { Authorization: `Bearer ${token}` },
+        headers: {
+          Authorization: `Bearer ${token}`,
+          ...(cancellation && { 'Content-Type': 'application/json' }),
+        },
+        ...(cancellation && { method: 'POST', body: JSON.stringify(cancellation) }),
       })
     } catch (error) {
       if (signal?.aborted) throw error
+      if (cancellation) throw cancellationUnavailable()
       throw new Error('Could not reach the request service. Try again.')
     }
 
     const body = await response.json().catch(() => null)
+
+    if (cancellation) {
+      if (response.status === 503 || body === null) throw cancellationUnavailable()
+      if (!response.ok) {
+        throw Object.assign(new Error(body.error?.message || 'Unable to cancel your request. Refresh and try again.'), {
+          code: body.error?.code,
+        })
+      }
+      if (body.status !== 'Cancelled') throw cancellationUnavailable()
+      return body
+    }
 
     if (response.status === 401) {
       throw Object.assign(new Error('Sign in again to view your requests.'), { code: 'UNAUTHENTICATED' })
@@ -177,6 +203,10 @@ export function createStudentRequestClient({ getAccessToken, fetchImpl = fetch }
       }
 
       return { ...toRequest(body.request), items: toItems(body.request.items) }
+    },
+
+    async cancel(id, { expectedUpdatedAt, reason }) {
+      return request(`/${encodeURIComponent(id)}/cancel`, { cancellation: { expectedUpdatedAt, reason } })
     },
 
     async loadSummary(options = {}) {

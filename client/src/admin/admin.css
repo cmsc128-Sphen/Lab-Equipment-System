@@ -662,6 +662,19 @@
   border-top: 1px solid var(--ad-line-soft);
 }
 
+:where(.admin-page) .booking-cancellation-footer {
+  flex-wrap: wrap;
+}
+
+:where(.admin-page) .booking-cancellation-actions {
+  flex-basis: 100%;
+}
+
+:where(.admin-page) .booking-cancellation-details {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
 :where(.admin-page) .next-step,
 :where(.admin-page) .decision-actions {
   display: grid;

@@ -4,7 +4,7 @@ const { createAuthenticationMiddleware, requireRoles } = require('../auth');
 
 const { listStudentBookings, getStudentSummary, listStudentHistory, getStudentBooking, listStaffBookings, getStaffBooking } = require('./queries');
 
-const { submitBooking, reviseBooking, reviewBooking } = require('./commands');
+const { submitBooking, reviseBooking, reviewBooking, cancelOwnBooking, cancelStaffBooking } = require('./commands');
 
 function createBookingsRouter(authenticate = createAuthenticationMiddleware()) {
     const router = express.Router();
@@ -30,6 +30,10 @@ function createBookingsRouter(authenticate = createAuthenticationMiddleware()) {
     router.get('/admin/bookings/:id', getStaffBooking);
 
     router.post('/admin/bookings/:id/decision', reviewBooking);
+
+    router.post('/bookings/:id/cancel', cancelOwnBooking);
+
+    router.post('/admin/bookings/:id/cancel', cancelStaffBooking);
 
     return router;
 }
