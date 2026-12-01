@@ -37,6 +37,8 @@ These differences are deliberate and remain unchanged by the modular refactor.
 | Create item | Unique `code`; no operation key/version | 201 `{ok:true,item:{id,code,name}}` | 503 `CREATE_FAILED`; look up the submitted code before retrying |
 | Set own duty | Explicit `isOnDuty` boolean | 200 saved profile ID, duty and assignment counts | 503 `DUTY_UNAVAILABLE`; refresh/retry the same desired boolean, never invert blindly |
 
+Pickup deadline for staff expiry (agreed policy for S4-19): a booking can be expired once its saved Pickup date has ended in Asia/Manila, so from the next Manila day onward. There is no separate setting and no automatic expiry; staff choose Expire unclaimed. Cancelling or expiring a booking cancels its unsent (`queued` or retryable `failed`) email deliveries, and the worker never claims a delivery for a cancelled booking. Deliveries already `sending`, `accepted`, `delivered` or `uncertain` are left unchanged.
+
 Do not add `operationId` to existing RPC calls without changing their database
 contracts. Booking decisions are guarded against repeated state changes but do
 not currently return a replay result like stock adjustments. Creation is protected
