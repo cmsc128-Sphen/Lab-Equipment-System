@@ -30,6 +30,8 @@ export default function BookingPage({ initialItems = [], inventory = [], invento
   const [attempt, setAttempt] = useState(savedForm?.attempt ?? null)
   const [page, setPage] = useState(0)
   const [query, setQuery] = useState('')
+  // Bumped when a submit settles; focus moves in an effect so the feedback has rendered first.
+  const [settled, setSettled] = useState(0)
   const inFlight = useRef(false)
   // One key per draft: a retry after a lost response resolves to the request already saved.
   const submissionKey = useRef(savedForm?.submissionKey ?? crypto.randomUUID())
@@ -70,6 +72,10 @@ export default function BookingPage({ initialItems = [], inventory = [], invento
   useEffect(() => {
     if (savedForm?.attempt) recoveryFeedback.current?.focus()
   }, [savedForm])
+
+  useEffect(() => {
+    if (settled) (recoveryFeedback.current ?? feedback.current)?.focus()
+  }, [settled])
 
   useEffect(() => {
     // Only the blocking notice takes focus; a save warning must not pull focus out of a field mid-typing.
@@ -170,7 +176,7 @@ export default function BookingPage({ initialItems = [], inventory = [], invento
     } finally {
       inFlight.current = false
       setSubmitting(null)
-      requestAnimationFrame(() => (recoveryFeedback.current ?? feedback.current)?.focus())
+      setSettled((count) => count + 1)
     }
   }
 
