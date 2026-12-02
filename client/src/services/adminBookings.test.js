@@ -134,3 +134,74 @@ test('missing sessions do not issue an unauthorized fetch', async () => {
 
     assert.equal(calls, 0)
 })
+
+test('staff booking mapping includes cancellation details when saved', () => {
+    const row = bookingRow()
+
+    assert.equal(toAdminBooking(row).cancellation, null)
+
+    assert.deepEqual(toAdminBooking({
+        ...row, status: 'cancelled', cancellation_kind: 'expired',
+        cancellation_reason: 'Unclaimed', cancelled_at: row.updated_at, cancelled_by_owner: false,
+    }).cancellation, { kind: 'expired', reason: 'Unclaimed', at: row.updated_at, byOwner: false })
+
+    assert.deepEqual(toAdminBooking({
+        ...row, status: 'cancelled', cancellation_kind: 'cancelled', cancelled_at: row.updated_at, cancelled_by_owner: true,
+    }).cancellation, { kind: 'cancelled', reason: '', at: row.updated_at, byOwner: true })
+})
+
+test('staff cancellation posts the action, loaded version and reason with the current token', async () => {
+    const booking = toAdminBooking(bookingRow())
+
+    const result = { id: booking.id, status: 'Cancelled', kind: 'expired', released: 1 }
+
+    const calls = []
+
+    const client = createAdminBookingClient({
+        getAccessToken: async () => 'session',
+        fetchImpl: async (url, options) => {
+            calls.push({ url, options })
+
+            return json(result)
+        },
+    })
+
+    assert.deepEqual(await client.cancel(booking, 'expire', 'Pickup date passed'), result)
+
+    assert.equal(calls.length, 1)
+
+    assert.equal(calls[0].url, '/api/admin/bookings/request-one/cancel')
+
+    assert.equal(calls[0].options.method, 'POST')
+
+    assert.equal(calls[0].options.headers.Authorization, 'Bearer session')
+
+    assert.deepEqual(JSON.parse(calls[0].options.body), {
+        action: 'expire', expectedUpdatedAt: booking.updatedAt, reason: 'Pickup date passed',
+    })
+})
+
+test('staff cancellation keeps API errors and requires refresh after an uncertain response', async () => {
+    const booking = toAdminBooking(bookingRow())
+
+    function cancel(fetchImpl) {
+        const client = createAdminBookingClient({ getAccessToken: async () => 'session', fetchImpl })
+
+        return client.cancel(booking, 'cancel', 'Plans changed')
+    }
+
+    const conflict = { code: 'BOOKING_CONFLICT', message: 'This request changed after you opened it. Refresh, then try again.' }
+
+    await assert.rejects(cancel(async () => json({ error: conflict }, 409)), conflict)
+
+    for (const fetchImpl of [
+        async () => { throw new Error('Private network detail') },
+        async () => new Response('not JSON', { status: 200 }),
+        async () => json({ error: { message: 'Private provider text' } }, 503),
+    ]) {
+        await assert.rejects(cancel(fetchImpl), {
+            code: 'CANCEL_UNAVAILABLE',
+            message: "We couldn't confirm the cancellation. Refresh to see the current status before trying again.",
+        })
+    }
+})

@@ -9,6 +9,12 @@ export const bookingStatuses = {
     closed: 'Closed',
 }
 
+function cancellationUnavailable() {
+    return Object.assign(new Error("We couldn't confirm the cancellation. Refresh to see the current status before trying again."), {
+        code: 'CANCEL_UNAVAILABLE',
+    })
+}
+
 function quantity(value) {
     if (!Number.isSafeInteger(value) || value < 0) {
         throw new Error('A booking contains an invalid quantity. Contact lab staff.')
@@ -46,6 +52,10 @@ export function toAdminBooking(row) {
         status: bookingStatuses[row.status],
         staffNotes: row.staff_notes || '',
         denialReason: row.denial_reason || '',
+        cancellation: row.cancellation_kind ? {
+            kind: row.cancellation_kind, reason: row.cancellation_reason ?? '', at: row.cancelled_at,
+            byOwner: Boolean(row.cancelled_by_owner),
+        } : null,
         items: (row.lines || []).map((line) => {
             if (line.quantity_scale !== 100 || !line.item || !line.item.category) {
                 throw new Error('A booking item could not be loaded. Refresh bookings.')
@@ -69,7 +79,7 @@ export function toAdminBooking(row) {
 }
 
 export function createAdminBookingClient({ getAccessToken, fetchImpl = fetch }) {
-    async function request(path, options = {}) {
+    async function request(path, options = {}, { cancellation = false } = {}) {
         const token = await getAccessToken()
 
         if (!token) throw new Error('Sign in again to review bookings.')
@@ -90,12 +100,26 @@ export function createAdminBookingClient({ getAccessToken, fetchImpl = fetch }) 
         } catch (error) {
             if (options.signal?.aborted) throw error
 
+            if (cancellation) throw cancellationUnavailable()
+
             throw new Error('Could not reach the booking API. Refresh bookings before trying again.')
         }
 
-        if (response.status === 204) return null
+        if (response.status === 204 && !cancellation) return null
 
         const result = await response.json().catch(() => null)
+
+        if (cancellation) {
+            if (response.status === 503 || result === null) throw cancellationUnavailable()
+
+            if (!response.ok) {
+                throw Object.assign(new Error(result.error?.message || 'Unable to cancel the booking. Refresh bookings and try again.'), {
+                    code: result.error?.code,
+                })
+            }
+
+            if (result.status !== 'Cancelled') throw cancellationUnavailable()
+        }
 
         if (!response.ok) throw new Error(result?.error?.message || 'Unable to load or save the booking. Refresh and try again.')
 
@@ -171,6 +195,13 @@ export function createAdminBookingClient({ getAccessToken, fetchImpl = fetch }) 
                 method: 'POST',
                 body: JSON.stringify({ action, updatedAt: booking.updatedAt, allocations, staffNotes: booking.staffNotes, denialReason: booking.denialReason }),
             })
+        },
+
+        async cancel(booking, action, reason) {
+            return request(`/${booking.id}/cancel`, {
+                method: 'POST',
+                body: JSON.stringify({ action, expectedUpdatedAt: booking.updatedAt, reason }),
+            }, { cancellation: true })
         },
     }
 }

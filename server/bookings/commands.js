@@ -2,9 +2,9 @@ const { uuidPattern, validTimestamp } = require('../contracts/validation');
 
 const { mutationContracts } = require('../contracts/mutations');
 
-const { validSubmission, validRevision, validDecision } = require('./validation');
+const { validSubmission, validRevision, validDecision, validCancellation } = require('./validation');
 
-const { decisionErrors, submissionErrors, revisionErrors, submissionStatuses } = require('./contracts');
+const { decisionErrors, submissionErrors, revisionErrors, cancellationErrors, submissionStatuses } = require('./contracts');
 
 async function submitBooking(request, response) {
     if (!validSubmission(request.body)) {
@@ -152,4 +152,62 @@ async function reviewBooking(request, response) {
     }
 }
 
-module.exports = { submitBooking, reviseBooking, reviewBooking };
+async function cancelBooking(request, response, { staff }) {
+    const { id } = request.params;
+
+    if (!validCancellation(id, request.body, { staff })) {
+        return response.status(400).json({ error: { code: 'BOOKING_INVALID', message: cancellationErrors.BOOKING_INVALID[1] } });
+    }
+
+    const { expectedUpdatedAt, reason = null } = request.body;
+
+    const action = staff ? request.body.action : 'cancel';
+
+    console.log(`[INFO] bookings.cancel_started action=${action}`);
+
+    try {
+        const { data, error } = await request.auth.supabase.rpc(mutationContracts.cancelBooking.rpc, {
+            p_request_id: id,
+            p_expected_updated_at: expectedUpdatedAt,
+            p_action: action,
+            p_reason: reason,
+        }).abortSignal(AbortSignal.timeout(15000));
+
+        if (error) {
+            if (!Object.hasOwn(cancellationErrors, error.message)) throw new Error('Cancellation unavailable');
+
+            const [status, message] = cancellationErrors[error.message];
+
+            console.warn(`[WARN] bookings.cancel_rejected code=${error.message} nextAction=refresh_or_correct`);
+
+            return response.status(status).json({ error: { code: error.message, message } });
+        }
+
+        if (!data || typeof data.id !== 'string' || data.id.toLowerCase() !== id.toLowerCase()
+            || typeof data.reference !== 'string' || data.status !== 'cancelled'
+            || !['cancelled', 'expired'].includes(data.kind) || !validTimestamp(data.updatedAt)
+            || !Number.isSafeInteger(data.released) || data.released < 0) throw new Error('Unexpected result');
+
+        return response.status(200).json({
+            id: data.id, reference: data.reference, status: submissionStatuses.cancelled,
+            kind: data.kind, updatedAt: data.updatedAt, released: data.released,
+        });
+    } catch {
+        console.error('[ERROR] bookings.cancel_failed nextAction=refresh_before_retry');
+
+        return response.status(503).json({ error: {
+            code: 'CANCEL_UNAVAILABLE',
+            message: "We couldn't confirm the cancellation. Refresh to see the current status before trying again.",
+        } });
+    }
+}
+
+function cancelOwnBooking(request, response) {
+    return cancelBooking(request, response, { staff: false });
+}
+
+function cancelStaffBooking(request, response) {
+    return cancelBooking(request, response, { staff: true });
+}
+
+module.exports = { submitBooking, reviseBooking, reviewBooking, cancelOwnBooking, cancelStaffBooking };

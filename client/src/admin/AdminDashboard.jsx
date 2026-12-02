@@ -1,10 +1,13 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { useSearchParams } from 'react-router'
 
 import { getIdToken } from '../auth/getIdToken.js'
 
 import { bookingStatuses, createAdminBookingClient } from '../services/adminBookings.js'
+
+import { formatStudentDate } from '../services/studentRequests.js'
+import { manilaToday } from '../student/booking/booking.js'
 
 import './admin.css'
 
@@ -23,6 +26,8 @@ const sortOptions = [
 const PAGE_LIMIT = 20
 
 const bookingClient = createAdminBookingClient({ getAccessToken: getIdToken })
+
+const cancellationReasonRequired = 'Enter a reason before cancelling this booking.'
 
 function BookingStatus({ status }) {
   const className = status.toLowerCase().replaceAll(' ', '-')
@@ -53,6 +58,10 @@ function BookingReview({ linkedRequestId }) {
   const [sortBy, setSortBy] = useState('created_at')
   const [sortDir, setSortDir] = useState('desc')
   const [notice, setNotice] = useState('')
+
+  const [cancellationDraft, setCancellationDraft] = useState(null)
+
+  const cancellationNotice = useRef(null)
 
   const [saving, setSaving] = useState(false)
 
@@ -90,6 +99,16 @@ function BookingReview({ linkedRequestId }) {
   const selectedBooking = currentDetail?.booking ?? selectedRow
 
   const decisionBlocked = saving || loading || detailLoading || Boolean(detailError) || needsRefresh || !currentDetail?.booking
+
+  const canCancel = ['Approved', 'Ready for pickup'].includes(selectedBooking?.status)
+  const canExpire = canCancel && manilaToday() > selectedBooking.pickupAt
+  const cancellationReason = cancellationDraft && cancellationDraft.id === selectedBooking?.id ? cancellationDraft.reason : ''
+  const cancellation = currentDetail?.booking?.cancellation
+  const reasonInvalid = notice?.field === 'cancellation-reason'
+
+  useEffect(() => {
+    if (notice?.role) cancellationNotice.current?.focus()
+  }, [notice])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -246,6 +265,38 @@ function BookingReview({ linkedRequestId }) {
     }
   }
 
+  async function cancelBooking(action) {
+    if (decisionBlocked || !canCancel || (action === 'expire' && !canExpire)) return
+
+    if (!cancellationReason.trim()) {
+      setNotice({ message: cancellationReasonRequired, role: 'alert', field: 'cancellation-reason' })
+
+      return
+    }
+
+    setSaving(action)
+
+    setNotice('')
+
+    try {
+      await bookingClient.cancel(selectedBooking, action, cancellationReason)
+
+      const outcome = action === 'expire' ? 'Expired, reservation released.' : 'Cancelled.'
+
+      setNotice({ message: `${selectedBooking.requestNumber}: ${outcome}`, role: 'status' })
+
+      setCancellationDraft(null)
+
+      refreshBookings()
+    } catch (error) {
+      setNotice({ message: error.message, role: 'alert' })
+
+      setNeedsRefresh(true)
+    } finally {
+      setSaving(false)
+    }
+  }
+
   function selectBooking(booking) {
     setSelectedId(booking.id)
     setNotice('')
@@ -265,8 +316,12 @@ function BookingReview({ linkedRequestId }) {
         </section>
 
         {loadError && <p className="decision-notice" role="alert">{loadError}</p>}
-        {notice && <p className="decision-notice" role="status">{notice}</p>}
-        {saving && <p className="decision-notice" role="status">Saving decision...</p>}
+        {notice && !reasonInvalid && (
+          <p className="decision-notice" role={notice.role ?? 'status'} ref={notice.role ? cancellationNotice : null} tabIndex={notice.role ? -1 : undefined}>
+            {notice.message ?? notice}
+          </p>
+        )}
+        {saving && <p className="decision-notice" role="status">{saving === 'cancel' ? 'Cancelling…' : saving === 'expire' ? 'Expiring…' : 'Saving decision...'}</p>}
         {needsRefresh && <p role="alert">Refresh bookings before submitting another decision.</p>}
 
         <section aria-label="Booking review workspace" className="booking-workspace">
@@ -391,6 +446,15 @@ function BookingReview({ linkedRequestId }) {
               <div className="request-heading">
                 <div>
                   <h2>Request {selectedBooking.requestNumber}</h2>
+                  {selectedBooking.status === 'Cancelled' && cancellation && (
+                    <div className="booking-cancellation-details">
+                      <p>{cancellation.kind === 'expired' ? 'Expired — not picked up'
+                        : cancellation.byOwner ? 'Cancelled by the student' : 'Cancelled by lab staff'}
+                        {cancellation.at && ` · ${formatStudentDate(manilaToday(new Date(cancellation.at)))}`}
+                      </p>
+                      {cancellation.reason && <p>Reason: {cancellation.reason}</p>}
+                    </div>
+                  )}
                 </div>
                 <div className="review-state">
                   <span>{selectedBooking.status === 'Pending' ? 'Awaiting staff decision' : 'Saved request status'}</span>
@@ -493,9 +557,29 @@ function BookingReview({ linkedRequestId }) {
                     value={selectedBooking.status === 'Disapproved' ? selectedBooking.denialReason : selectedBooking.staffNotes}
                   />
                 </label>
+                {canCancel && (
+                  <div>
+                    <label htmlFor="booking-cancellation-reason"><span>Cancellation reason (required)</span></label>
+                    <textarea
+                      id="booking-cancellation-reason"
+                      required
+                      disabled={Boolean(decisionBlocked)}
+                      aria-invalid={reasonInvalid || undefined}
+                      aria-describedby={reasonInvalid ? 'booking-cancellation-error' : undefined}
+                      rows={2}
+                      maxLength={2000}
+                      value={cancellationReason}
+                      onChange={(event) => {
+                        setCancellationDraft({ id: selectedBooking.id, reason: event.target.value })
+                        if (reasonInvalid && event.target.value.trim()) setNotice('')
+                      }}
+                    />
+                    {reasonInvalid && <p id="booking-cancellation-error" role="alert" ref={cancellationNotice} tabIndex={-1}>{notice.message}</p>}
+                  </div>
+                )}
               </div>
 
-              <footer className="review-footer">
+              <footer className={canCancel ? 'review-footer booking-cancellation-footer' : 'review-footer'}>
                 <div className="next-step">
                   <div>
                     <button className="prepare-button" disabled={selectedBooking.status !== 'Approved' || decisionBlocked} onClick={() => saveDecision('ready')} type="button"><span aria-hidden="true">⬡</span> Mark ready for pickup</button>
@@ -521,6 +605,20 @@ function BookingReview({ linkedRequestId }) {
                     </button>
                   </div>
                 </div>
+                {canCancel && (
+                  <div className="next-step booking-cancellation-actions">
+                    <div>
+                      <button className="disapprove-button" type="button" disabled={Boolean(decisionBlocked)} onClick={() => cancelBooking('cancel')}>
+                        Cancel booking
+                      </button>
+                      <button className="disapprove-button" type="button" disabled={Boolean(decisionBlocked) || !canExpire}
+                        aria-describedby={canExpire ? undefined : 'booking-expiry-help'} onClick={() => cancelBooking('expire')}>
+                        Expire unclaimed
+                      </button>
+                    </div>
+                    {!canExpire && <small id="booking-expiry-help">Available after {formatStudentDate(selectedBooking.pickupAt)}.</small>}
+                  </div>
+                )}
               </footer>
             </section>
           ) : (

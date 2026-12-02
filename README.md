@@ -17,7 +17,7 @@ The current build connects verified account access, password recovery, student i
 
 Student and staff routes are protected through stored roles, API checks and database rules. Public registration creates student accounts only. Stock adjustments preserve operation IDs through retries; item creation and initial-stock audit records are saved atomically. Inventory responses include saved low-stock thresholds and return policies.
 
-Staff Returns and Records are placeholders. Checkout, full return processing, cancellation/expiry stock release and other lifecycle work remain unfinished. Images and the availability calendar remain deferred. The current review and open findings are in [docs/main2-review.md](docs/main2-review.md).
+Staff Returns and Records are placeholders. Cancellation and expiry release reserved stock, with manual staff expiry after the pickup date. Checkout, full return processing and other lifecycle work remain unfinished. Images and the availability calendar remain deferred. The current review and open findings are in [docs/main2-review.md](docs/main2-review.md).
 
 Local setup requires both client and server environment files and both development servers. Automated checks run without live credentials; see [docs/testing.md](docs/testing.md). Passing checks do not establish delivery to a real mailbox or a completed pickup-and-return workflow.
 
@@ -63,7 +63,7 @@ The sprint is complete when another member can set up both environment files, re
 The original proposal listed the sequence below. Step 1 is now connected; the remaining lifecycle work still needs implementation.
 
 1. Connect guarded approval/disapproval, allocation editing and pickup readiness, with stale-data and stock checks.
-2. Add cancellation and expiry paths that release reserved stock exactly once. Define which statuses each action accepts.
+2. Cancellation and expiry release reserved stock exactly once. Staff expire unclaimed bookings manually after the pickup date. Checkout remains unfinished.
 3. Record physical pickup/checkout, moving reserved quantities to checked-out stock and recording the actor and ledger movement atomically.
 4. Add return inspection and reconciliation. Start with complete, undamaged returns of reusable equipment; partial, damaged, missing and consumable cases need explicit stock and outstanding-balance rules before those cases are enabled.
 

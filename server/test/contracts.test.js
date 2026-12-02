@@ -77,6 +77,9 @@ test('mutation failures preserve each public recovery contract and never retry i
             operationId, expectedUpdatedAt: '2026-12-01T00:00:00Z', subject: 'Chem 16', purpose: 'Research',
             borrowDate: '2026-12-01', returnDate: '2026-12-02', items: [{ inventoryId: itemId, quantity: 200 }],
         } },
+        { name: 'cancelBooking', path: `/bookings/${itemId}/cancel`, role: 'student', body: {
+            expectedUpdatedAt: '2026-12-01T00:00:00Z',
+        } },
         { name: 'setStaffDuty', path: '/staff/me/duty', method: 'PATCH', role: 'admin', body: { isOnDuty: true } },
     ];
 
