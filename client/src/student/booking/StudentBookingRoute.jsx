@@ -84,7 +84,9 @@ function StudentBookingContent({ profile, signOut }) {
 
     // Signing out sends the student to login.
     const signInAgain = useCallback(() => {
-        signOut({ reauthenticate: true }).catch(() => {})
+        signOut({ reauthenticate: true }).catch(() => {
+            setDraftNote('Unable to sign out. Try Sign in again. Your saved request is kept.')
+        })
     }, [signOut])
 
     const [inventory, setInventory] = useState([])

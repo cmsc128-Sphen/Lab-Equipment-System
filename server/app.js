@@ -14,6 +14,8 @@ const { createInventoryRouter } = require('./inventory/routes');
 
 const { createBookingsRouter } = require('./bookings/routes');
 
+const { traceBookingSubmission } = require('./bookings/diagnostics');
+
 const { createStaffRouter } = require('./staff');
 
 const { apiErrorHandler } = require('./errors');
@@ -26,6 +28,8 @@ const clientOrigins = (process.env.CLIENT_ORIGINS || process.env.CLIENT_ORIGIN |
 app.disable('x-powered-by');
 
 app.use(cors({ origin: clientOrigins }));
+
+app.use(traceBookingSubmission);
 
 app.use(express.json({ limit: '100kb' }));
 

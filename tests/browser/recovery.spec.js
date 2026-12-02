@@ -355,3 +355,68 @@ test('a replay after staff disapproval shows the actual status after reopening',
 
     expect(attempts[1]).toEqual(attempts[0])
 })
+
+
+test('failed recovery sign-out shows feedback, then the same account resumes the original request after login', async ({ page }) => {
+    await mockInventory(page)
+
+    const attempts = []
+
+    await page.route('**/api/bookings', async (route) => {
+        attempts.push(route.request().postDataJSON())
+
+        if (attempts.length === 1) {
+            await route.abort('connectionreset')
+        } else if (attempts.length === 2) {
+            await route.fulfill({ status: 401, json: { error: { code: 'UNAUTHENTICATED' } } })
+        } else {
+            await route.fulfill({ json: { reference: 'REQ-REAUTH', status: 'Approved' } })
+        }
+    })
+
+    await signInAs(page)
+
+    await fillBooking(page)
+
+    await page.getByRole('button', { name: 'Submit request', exact: true }).click()
+
+    await page.getByRole('button', { name: 'Check request status', exact: true }).click()
+
+    // The failed sign-out must be visible and leave the retry copy untouched.
+    await page.evaluate(() => { window.__testSignOutFailure = true })
+
+    await page.getByRole('button', { name: 'Sign in again', exact: true }).click()
+
+    await expect(page.getByRole('alert').filter({ hasText: 'Unable to sign out.' })).toContainText('Your saved request is kept.')
+
+    await expect(page.getByLabel('Subject', { exact: true })).toBeDisabled()
+
+    const storedAttempt = await page.evaluate(() => JSON.parse(localStorage.getItem('lab-equipment-booking-draft:student')).attempt)
+
+    expect(storedAttempt).toEqual(attempts[0])
+
+    await page.evaluate(() => { window.__testSignOutFailure = false })
+
+    await page.getByRole('button', { name: 'Sign in again', exact: true }).click()
+
+    await expect(page).toHaveURL(/\/login$/)
+
+    // The browser harness mocks Auth; storage cleanup semantics have separate helper tests.
+    await page.getByLabel('Email', { exact: true }).fill('student@up.edu.ph')
+
+    await page.getByLabel('Password', { exact: true }).fill('test-password')
+
+    await page.getByRole('button', { name: 'Log in', exact: true }).click()
+
+    await expect(page).toHaveURL(/\/student\/booking$/)
+
+    await expect(page.getByLabel('Subject', { exact: true })).toHaveValue('Chem 16')
+
+    await page.getByRole('button', { name: 'Check request status', exact: true }).click()
+
+    await expect(page.getByRole('status').filter({ hasText: 'REQ-REAUTH' })).toContainText('Approved')
+
+    expect(attempts).toHaveLength(3)
+
+    expect(attempts.every((attempt) => JSON.stringify(attempt) === JSON.stringify(attempts[0]))).toBe(true)
+})
