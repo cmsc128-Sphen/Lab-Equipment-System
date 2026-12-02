@@ -164,6 +164,12 @@ Sign in with an active, verified student account and open `/student/booking`. Th
 | stock_movements | Append-only inventory audit records |
 
 
+The S4-09 [pickup/return foundation](docs/pickup-return-contracts.md) adds an
+additive migration for physical pickup, return reports, fulfillment balances and
+inspection structure. Its database RPCs have local isolated tests; the migration
+has not been applied to hosted Supabase, and feature pages/HTTP adapters and
+inspection stock reconciliation remain unfinished.
+
 ## Checks
 
 Backend contributions follow the [module structure](docs/backend-structure.md)

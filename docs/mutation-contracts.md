@@ -128,3 +128,13 @@ consumer tests and, for SQL changes, a versioned migration.
 API tests mock provider boundaries; SQL tests verify database rules separately.
 Real multi-transaction concurrency, hosted Auth callbacks, SMTP inbox delivery and
 deployment behavior require separately recorded integration evidence.
+
+
+## Pickup and return foundation
+
+The S4-09 migration adds `checkout_booking` and `submit_return_request` database
+RPCs. Their quantity rules, replay receipts, return-event snapshot and proposed
+HTTP adapter contracts are in [pickup-return-contracts.md](pickup-return-contracts.md).
+These RPCs are registered in the runtime metadata; their Express routes/pages
+and inspection mutation remain feature-card work. Existing endpoint envelopes
+are unchanged.
