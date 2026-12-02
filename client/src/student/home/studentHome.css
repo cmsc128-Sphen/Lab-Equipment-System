@@ -633,6 +633,45 @@
     white-space: pre-wrap;
 }
 
+.student-dashboard button.student-cancel-button {
+    color: #a33a3a;
+    border-color: currentColor;
+}
+
+.student-dashboard button.student-cancel-button:hover:not(:disabled) {
+    background: #f8eeee;
+}
+
+.student-cancel-confirmation {
+    padding: 14px 16px;
+    border: 1px solid #e4e9e6;
+    border-radius: 4px;
+}
+
+.student-cancel-confirmation textarea {
+    display: block;
+    width: 100%;
+    margin: 6px 0 12px;
+    resize: vertical;
+}
+
+.student-cancel-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.student-cancel-confirmation button:disabled,
+.student-dashboard button.student-cancel-button:disabled {
+    opacity: 0.65;
+    cursor: not-allowed;
+}
+
+.student-cancellation-reason {
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
 @media (max-width: 700px) {
     .student-requests-filters {
         flex-direction: column;

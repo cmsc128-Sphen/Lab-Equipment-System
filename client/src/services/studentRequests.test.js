@@ -78,6 +78,8 @@ test('student history client maps item-level records and sends server-side filte
   assert.equal(called.options.cache, 'no-store')
   assert.deepEqual(result.records[0], {
     id: 'line-1',
+    itemId: undefined,
+    quantity: 200,
     name: 'Beaker, 250 mL',
     unit: 'pcs',
     requested: 2,
@@ -91,11 +93,13 @@ test('student history client maps item-level records and sends server-side filte
       borrowDate: requestRow.borrow_date,
       returnDate: requestRow.return_date,
       createdAt: requestRow.created_at,
+      updatedAt: undefined,
       statusKey: requestRow.status,
       status: 'Pending',
       staffNotes: '',
       denialReason: '',
       pickupInstructions: '',
+      cancellation: null,
     },
   })
   assert.equal(result.total, 9)
@@ -118,8 +122,10 @@ test('student history client rejects invalid filters before making a request', a
 test('student request client maps owned detail quantities and surfaces safe API errors', async () => {
   const detail = {
     ...requestRow,
+    updated_at: '2026-11-20T08:00:00.123456Z',
     items: [{
       id: 'line-1',
+      item_id: 'beaker-1',
       item_name: 'Beaker',
       unit: 'pcs',
       quantity_scale: 100,
@@ -130,8 +136,10 @@ test('student request client maps owned detail quantities and surfaces safe API 
   }
   const client = clientWith(async () => Response.json({ request: detail }))
 
-  assert.deepEqual((await client.loadDetail('request-1')).items, [{
-    id: 'line-1', name: 'Beaker', unit: 'pcs', requested: 2, approved: 1, remark: '',
+  const saved = await client.loadDetail('request-1')
+  assert.equal(saved.updatedAt, detail.updated_at)
+  assert.deepEqual(saved.items, [{
+    id: 'line-1', itemId: 'beaker-1', quantity: 200, name: 'Beaker', unit: 'pcs', requested: 2, approved: 1, remark: '',
   }])
 
   const failed = clientWith(async () => Response.json(
@@ -174,13 +182,13 @@ test('history quantities distinguish requested amounts from saved zero and parti
 })
 
 test('receipt reads preserve pickup instructions and reject a mismatched request or malformed instructions', async () => {
-  const detail = { ...requestRow, status: 'ready', pickup_instructions: 'Collect from lab staff.', items: [] }
+  const detail = { ...requestRow, updated_at: requestRow.created_at, status: 'ready', pickup_instructions: 'Collect from lab staff.', items: [] }
 
   const client = clientWith(async () => Response.json({ request: detail }))
 
   assert.equal((await client.loadDetail(requestRow.id)).pickupInstructions, 'Collect from lab staff.')
 
-  for (const request of [{ ...detail, id: 'another-request' }, { ...detail, pickup_instructions: {} }]) {
+  for (const request of [{ ...detail, id: 'another-request' }, { ...detail, pickup_instructions: {} }, { ...detail, updated_at: undefined }]) {
     await assert.rejects(clientWith(async () => Response.json({ request })).loadDetail(requestRow.id), /invalid request details/)
   }
 })
@@ -193,4 +201,57 @@ test('receipt errors distinguish expired sessions from unavailable or other-owne
   const missing = clientWith(async () => Response.json({ error: { message: 'Private owner details' } }, { status: 404 }))
 
   await assert.rejects(missing.loadDetail(requestRow.id), { code: 'BOOKING_NOT_FOUND', message: 'Request not found.' })
+})
+
+test('student detail maps saved cancellation attribution and tolerates older records', async () => {
+  const at = '2026-11-20T08:00:00.123456Z'
+  const detail = { ...requestRow, status: 'cancelled', updated_at: at, items: [] }
+  const client = clientWith(async () => Response.json({ request: detail }))
+
+  assert.equal((await client.loadDetail(requestRow.id)).cancellation, null)
+
+  Object.assign(detail, { cancellation_kind: 'cancelled', cancelled_at: at, cancelled_by_owner: true })
+  assert.deepEqual((await client.loadDetail(requestRow.id)).cancellation, {
+    kind: 'cancelled', reason: '', at, byOwner: true,
+  })
+
+  Object.assign(detail, { cancellation_kind: 'expired', cancellation_reason: 'Unclaimed', cancelled_by_owner: false })
+  assert.deepEqual((await client.loadDetail(requestRow.id)).cancellation, {
+    kind: 'expired', reason: 'Unclaimed', at, byOwner: false,
+  })
+})
+
+test('student cancellation posts the loaded version and reason with the current token', async () => {
+  const input = { expectedUpdatedAt: '2026-11-20T08:00:00.123456Z', reason: 'Plans changed' }
+  const result = { id: requestRow.id, status: 'Cancelled', kind: 'cancelled', released: 0 }
+  const calls = []
+  const client = clientWith(async (url, options) => {
+    calls.push({ url, options })
+    return Response.json(result)
+  })
+
+  assert.deepEqual(await client.cancel(requestRow.id, input), result)
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].url, '/api/bookings/request-1/cancel')
+  assert.equal(calls[0].options.method, 'POST')
+  assert.equal(calls[0].options.headers.Authorization, 'Bearer session-token')
+  assert.equal(calls[0].options.headers['Content-Type'], 'application/json')
+  assert.deepEqual(JSON.parse(calls[0].options.body), input)
+})
+
+test('student cancellation keeps API errors and requires refresh after an uncertain response', async () => {
+  const cancel = (client) => client.cancel(requestRow.id, { expectedUpdatedAt: requestRow.created_at, reason: '' })
+  const conflict = { code: 'BOOKING_NOT_CANCELLABLE', message: 'This request can no longer be cancelled.' }
+  await assert.rejects(cancel(clientWith(async () => Response.json({ error: conflict }, { status: 409 }))), conflict)
+
+  for (const fetchImpl of [
+    async () => { throw new Error('Private network detail') },
+    async () => new Response('not JSON', { status: 200 }),
+    async () => Response.json({ error: { message: 'Private provider text' } }, { status: 503 }),
+  ]) {
+    await assert.rejects(cancel(clientWith(fetchImpl)), {
+      code: 'CANCEL_UNAVAILABLE',
+      message: "We couldn't confirm the cancellation. Refresh to see the current status before trying again.",
+    })
+  }
 })

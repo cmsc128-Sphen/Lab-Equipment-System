@@ -14,6 +14,18 @@ const lineId = 'a6b340cc-ccb0-4140-a6f3-387f8c38af3a';
 
 const studentId = '51fd07ae-162c-4345-81ea-7fdbcf0c87c3';
 
+const revisionResult = {
+    id: bookingId, reference: 'REQ-2026-7', status: 'pending',
+    updatedAt: '2026-11-20T10:00:00.123457+00:00', revision: 1, replayed: false,
+};
+
+const cancellationVersion = '2026-11-20T10:00:00.123456+00:00';
+
+const cancellationResult = {
+    id: bookingId, reference: 'REQ-2026-7', status: 'cancelled', kind: 'cancelled',
+    updatedAt: '2026-11-20T10:00:00.123457+00:00', released: 0,
+};
+
 async function fixture(context, options = {}) {
     const queries = [];
 
@@ -32,10 +44,22 @@ async function fixture(context, options = {}) {
                         : new Response(JSON.stringify(options.submitResult ?? { id: bookingId, reference: 'REQ-2026-7', status: 'pending', createdAt: '2026-11-20T10:00:00+00:00', replayed: false }), { headers: { 'Content-Type': 'application/json' } });
                 }
 
+                if (url.pathname.endsWith('/rpc/revise_booking')) {
+                    return options.reviseError
+                        ? Response.json({ message: options.reviseError, code: 'P0001' }, { status: 400 })
+                        : Response.json(options.reviseResult ?? revisionResult);
+                }
+
                 if (url.pathname.endsWith('/rpc/review_booking')) {
                     return options.decisionError
                         ? new Response(JSON.stringify({ message: options.decisionError, code: 'P0001' }), { status: 400 })
                         : new Response(null, { status: 204 });
+                }
+
+                if (url.pathname.endsWith('/rpc/cancel_booking')) {
+                    return options.cancelError
+                        ? Response.json({ message: options.cancelError, code: 'P0001' }, { status: 400 })
+                        : Response.json(options.cancelResult ?? cancellationResult);
                 }
 
                 if (options.failure) return new Response(JSON.stringify({ message: 'Private provider details' }), { status: 500 });
@@ -58,7 +82,7 @@ async function fixture(context, options = {}) {
                 const rows = options.empty ? [] : isHistoryQuery
                     ? (options.historyRecords ?? [])
                     : url.pathname.endsWith('/requests')
-                    ? [{ id: bookingId, request_no: 'REQ-2026-1', status: options.receiptStatus ?? 'pending' }]
+                    ? [{ id: bookingId, request_no: 'REQ-2026-1', status: options.receiptStatus ?? 'pending', ...options.cancellationFields }]
                     : [{ id: lineId, request_id: bookingId, qty_requested: 15050, item: { available: 240025 } }];
 
                 const body = new Headers(init.headers).get('Accept') === 'application/vnd.pgrst.object+json'
@@ -94,7 +118,9 @@ async function fixture(context, options = {}) {
         await new Promise((resolve) => server.close(resolve));
     });
 
-    return { url: `http://127.0.0.1:${server.address().port}/api/admin/bookings`, queries };
+    const api = `http://127.0.0.1:${server.address().port}/api`;
+
+    return { api, url: `${api}/admin/bookings`, queries };
 }
 
 function decision(overrides = {}) {
@@ -493,4 +519,298 @@ test('student read failures stay private and incomplete receipts are never retur
     const receipt = await fetch(`${partial.url.replace('/admin/bookings', '/bookings')}/${bookingId}`);
 
     assert.equal(receipt.status, 503);
+});
+
+function revision(overrides = {}) {
+    return {
+        operationId: studentId, expectedUpdatedAt: '2026-11-20T10:00:00.123456+00:00',
+        subject: 'Revised subject', purpose: 'Research', borrowDate: '2026-11-21', returnDate: '2026-11-22',
+        items: [{ inventoryId: lineId, quantity: 200, unit: 'pcs' }], ...overrides,
+    };
+}
+
+function putRevision(url, body = revision(), id = bookingId) {
+    return fetch(`${url.replace('/admin/bookings', '/bookings')}/${id}`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+}
+
+test('student revision forwards the path ID, operation, version and stored quantities in one RPC', async (context) => {
+    const { url, queries } = await fixture(context, { role: 'student' });
+
+    const body = revision({ id: lineId });
+
+    const response = await putRevision(url, body);
+
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { ...revisionResult, status: 'Pending' });
+
+    assert.equal(queries.length, 1);
+    assert.match(queries[0].url.pathname, /\/rpc\/revise_booking$/);
+    assert.deepEqual(JSON.parse(queries[0].init.body), {
+        p_request_id: bookingId,
+        p_operation_id: body.operationId,
+        p_expected_updated_at: body.expectedUpdatedAt,
+        p_subject: body.subject,
+        p_purpose: body.purpose,
+        p_borrow_date: body.borrowDate,
+        p_return_date: body.returnDate,
+        p_items: [{ inventoryId: lineId, quantity: 200 }],
+    });
+});
+
+test('a replayed revision returns the original saved version and current reviewed status', async (context) => {
+    const reviseResult = { ...revisionResult, status: 'approved', replayed: true };
+
+    const { url, queries } = await fixture(context, { role: 'student', reviseResult });
+
+    const response = await putRevision(url);
+
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { ...reviseResult, status: 'Approved' });
+    assert.equal(queries.length, 1);
+});
+
+const revisionRejections = {
+    BOOKING_FORBIDDEN: [403, 'Only active student accounts can change booking requests.'],
+    BOOKING_INVALID: [400, 'The changes could not be read. Reload the page and try again.'],
+    BOOKING_DETAILS_INVALID: [400, 'Enter a subject and purpose.'],
+    BOOKING_DATES_INVALID: [400, 'Choose a borrowing date from today onward and a return date on or after it.'],
+    BOOKING_ITEMS_INVALID: [400, 'Check your items: each needs a valid quantity and may only appear once.'],
+    BOOKING_ITEM_UNAVAILABLE: [409, 'An item is no longer available. Reload the page to update your request.'],
+    BOOKING_STOCK_EXCEEDED: [409, 'An item no longer has enough stock. Reload the page and lower the quantity.'],
+    BOOKING_NOT_FOUND: [404, 'Request not found.'],
+    BOOKING_NOT_EDITABLE: [409, 'Lab staff have already reviewed this request, so it can no longer be changed. Your changes were not saved.'],
+    BOOKING_EDIT_STALE: [409, 'This request changed after you opened it. Review the saved details, then save your changes again.'],
+    BOOKING_EDIT_CONFLICT: [409, "These changes don't match the save already in progress. Reload the request, then make your changes again."],
+};
+
+for (const [code, [status, message]] of Object.entries(revisionRejections)) {
+    test(`revision maps ${code} to a safe rejection without retrying`, async (context) => {
+        const { url, queries } = await fixture(context, { role: 'student', reviseError: code });
+
+        const response = await putRevision(url);
+
+        assert.equal(response.status, status);
+        assert.deepEqual(await response.json(), { error: { code, message } });
+        assert.equal(queries.length, 1);
+    });
+}
+
+for (const [name, options] of Object.entries({
+    'an unknown database error': { reviseError: 'Private provider details' },
+    'a mismatched result ID': { reviseResult: { ...revisionResult, id: lineId } },
+    'a new revision reported as approved': { reviseResult: { ...revisionResult, status: 'approved' } },
+})) {
+    test(`revision treats ${name} as an uncertain outcome without retrying`, async (context) => {
+        const { url, queries } = await fixture(context, { role: 'student', ...options });
+
+        const response = await putRevision(url);
+
+        assert.equal(response.status, 503);
+        assert.deepEqual(await response.json(), {
+            error: { code: 'REVISION_UNAVAILABLE', message: "We couldn't confirm your changes were saved. Check again; they won't be saved twice." },
+        });
+        assert.equal(queries.length, 1);
+    });
+}
+
+test('revision rejects malformed bodies, request IDs and versions before calling the database', async (context) => {
+    const { url, queries } = await fixture(context, { role: 'student' });
+
+    for (const [body, id] of [[{}, bookingId], [revision(), 'bad-id'], [revision({ expectedUpdatedAt: '2026-11-20' }), bookingId]]) {
+        const response = await putRevision(url, body, id);
+
+        assert.equal(response.status, 400);
+        assert.deepEqual(await response.json(), {
+            error: { code: 'BOOKING_INVALID', message: revisionRejections.BOOKING_INVALID[1] },
+        });
+    }
+
+    assert.equal(queries.length, 0);
+});
+
+test('staff accounts cannot send a revision to the database', async (context) => {
+    const { url, queries } = await fixture(context);
+
+    assert.equal((await putRevision(url)).status, 403);
+    assert.equal(queries.length, 0);
+});
+
+function postCancellation(api, path, body) {
+    return fetch(`${api}${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+    });
+}
+
+const ownCancellationPath = `/bookings/${bookingId}/cancel`;
+
+const staffCancellationPath = `/admin${ownCancellationPath}`;
+
+test('student cancellation forwards one version-checked cancel RPC with the optional reason', async (context) => {
+    const { api, queries } = await fixture(context, { role: 'student' });
+
+    for (const [index, reason] of ['Plans changed', '', undefined].entries()) {
+        const response = await postCancellation(api, ownCancellationPath, { expectedUpdatedAt: cancellationVersion, reason });
+
+        assert.equal(response.status, 200);
+
+        assert.deepEqual(await response.json(), { ...cancellationResult, status: 'Cancelled' });
+
+        assert.equal(queries.length, index + 1);
+
+        assert.match(queries[index].url.pathname, /\/rpc\/cancel_booking$/);
+
+        assert.deepEqual(JSON.parse(queries[index].init.body), {
+            p_request_id: bookingId, p_expected_updated_at: cancellationVersion, p_action: 'cancel', p_reason: reason ?? null,
+        });
+    }
+});
+
+test('admin cancellation and lab aid expiry each forward the action, version and reason once', async (context) => {
+    for (const [role, action, kind] of [['admin', 'cancel', 'cancelled'], ['lab_aid', 'expire', 'expired']]) {
+        const cancelResult = { ...cancellationResult, kind, released: 2 };
+
+        const { api, queries } = await fixture(context, { role, cancelResult });
+
+        const response = await postCancellation(api, staffCancellationPath, {
+            action, expectedUpdatedAt: cancellationVersion, reason: 'Booking unclaimed',
+        });
+
+        assert.equal(response.status, 200);
+
+        assert.deepEqual(await response.json(), { ...cancelResult, status: 'Cancelled' });
+
+        assert.equal(queries.length, 1);
+
+        assert.match(queries[0].url.pathname, /\/rpc\/cancel_booking$/);
+
+        assert.deepEqual(JSON.parse(queries[0].init.body), {
+            p_request_id: bookingId, p_expected_updated_at: cancellationVersion, p_action: action, p_reason: 'Booking unclaimed',
+        });
+    }
+});
+
+test('cancellation exposes known database rejections with the public status and message', async (context) => {
+    const rejections = [
+        ['BOOKING_FORBIDDEN', 403, 'Your account cannot cancel this request.'],
+        ['BOOKING_INVALID', 400, 'The cancellation could not be read. Refresh and try again.'],
+        ['BOOKING_NOT_FOUND', 404, 'Request not found.'],
+        ['BOOKING_NOT_CANCELLABLE', 409, 'This request can no longer be cancelled. Refresh to see its current status.'],
+        ['BOOKING_CONFLICT', 409, 'This request changed after you opened it. Refresh, then try again.'],
+        ['BOOKING_REASON_REQUIRED', 400, 'Enter a reason before cancelling this booking.'],
+        ['BOOKING_PICKUP_NOT_DUE', 409, 'This booking can be expired only after its pickup date has passed.'],
+        ['BOOKING_STOCK_INCONSISTENT', 409, "Stock records for this booking don't match. Nothing was released. Ask an admin to check the item balances."],
+    ];
+
+    for (const [code, status, message] of rejections) {
+        const { api, queries } = await fixture(context, { cancelError: code });
+
+        const response = await postCancellation(api, staffCancellationPath, {
+            action: 'expire', expectedUpdatedAt: cancellationVersion, reason: 'Unclaimed',
+        });
+
+        assert.equal(response.status, status, code);
+
+        assert.deepEqual(await response.json(), { error: { code, message } });
+
+        assert.equal(queries.length, 1);
+    }
+});
+
+test('unknown database failures and malformed cancellation results require a refresh without retry or provider details', async (context) => {
+    for (const options of [
+        { cancelError: 'Private provider error' },
+        { cancelResult: { ...cancellationResult, id: lineId } },
+        { cancelResult: { ...cancellationResult, reference: 1 } },
+        { cancelResult: { ...cancellationResult, status: 'approved' } },
+        { cancelResult: { ...cancellationResult, kind: 'other' } },
+        { cancelResult: { ...cancellationResult, updatedAt: 'invalid' } },
+        { cancelResult: { ...cancellationResult, released: -1 } },
+        { cancelResult: { ...cancellationResult, released: Number.MAX_SAFE_INTEGER + 1 } },
+    ]) {
+        const { api, queries } = await fixture(context, { ...options, role: 'student' });
+
+        const response = await postCancellation(api, ownCancellationPath, { expectedUpdatedAt: cancellationVersion });
+
+        assert.equal(response.status, 503);
+
+        assert.deepEqual(await response.json(), { error: {
+            code: 'CANCEL_UNAVAILABLE',
+            message: "We couldn't confirm the cancellation. Refresh to see the current status before trying again.",
+        } });
+
+        assert.equal(queries.length, 1);
+    }
+});
+
+test('invalid cancellation input and cross-role calls never reach the database', async (context) => {
+    const student = await fixture(context, { role: 'student' });
+
+    const staff = await fixture(context, { role: 'admin' });
+
+    const ownBody = { expectedUpdatedAt: cancellationVersion };
+
+    const staffBody = { ...ownBody, action: 'cancel', reason: 'Unclaimed' };
+
+    for (const [api, path, body] of [
+        [student.api, '/bookings/not-a-uuid/cancel', ownBody],
+        [student.api, ownCancellationPath, { expectedUpdatedAt: 'invalid' }],
+        [student.api, ownCancellationPath, { ...ownBody, action: 'cancel' }],
+        [student.api, ownCancellationPath, { ...ownBody, reason: 'a'.repeat(2001) }],
+        [staff.api, staffCancellationPath, { ...staffBody, action: 'deny' }],
+        [staff.api, staffCancellationPath, { ...staffBody, operationId: lineId }],
+        [staff.api, staffCancellationPath, { ...staffBody, reason: undefined }],
+    ]) {
+        const response = await postCancellation(api, path, body);
+
+        assert.equal(response.status, 400);
+
+        assert.equal((await response.json()).error.code, 'BOOKING_INVALID');
+    }
+
+    assert.equal((await postCancellation(student.api, staffCancellationPath, staffBody)).status, 403);
+
+    assert.equal((await postCancellation(staff.api, ownCancellationPath, ownBody)).status, 403);
+
+    assert.equal(student.queries.length, 0);
+
+    assert.equal(staff.queries.length, 0);
+});
+
+test('booking details expose cancellation metadata and owner attribution without the actor ID', async (context) => {
+    const cancellationFields = {
+        cancellation_kind: 'cancelled', cancellation_reason: 'Plans changed', cancelled_at: cancellationVersion,
+    };
+
+    const student = await fixture(context, {
+        role: 'student', receiptStatus: 'cancelled', cancellationFields: { ...cancellationFields, cancelled_by: studentId },
+    });
+
+    const staff = await fixture(context, {
+        receiptStatus: 'cancelled', cancellationFields: { ...cancellationFields, cancelled_by: lineId, requester_id: studentId },
+    });
+
+    for (const [url, key, byOwner] of [
+        [`${student.api}/bookings/${bookingId}`, 'request', true],
+        [`${staff.url}/${bookingId}`, 'booking', false],
+    ]) {
+        const response = await fetch(url);
+
+        assert.equal(response.status, 200);
+
+        const detail = (await response.json())[key];
+
+        assert.equal(detail.cancellation_kind, cancellationFields.cancellation_kind);
+
+        assert.equal(detail.cancellation_reason, cancellationFields.cancellation_reason);
+
+        assert.equal(detail.cancelled_at, cancellationFields.cancelled_at);
+
+        assert.equal(detail.cancelled_by_owner, byOwner);
+
+        assert.equal(Object.hasOwn(detail, 'cancelled_by'), false);
+    }
 });

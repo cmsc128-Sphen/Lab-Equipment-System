@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { clearInventoryCart, clearInventoryCartForReauth, readBookingDraft, readInventoryCart, toInventoryCartItem, writeBookingDraft, writeInventoryCart } from './inventoryCart.js'
+import { clearBookingEdit, clearInventoryCart, clearInventoryCartForReauth, readBookingDraft, readBookingEdit, readInventoryCart, toInventoryCartItem, writeBookingDraft, writeBookingEdit, writeInventoryCart } from './inventoryCart.js'
 
 function createStorage() {
   const values = new Map()
@@ -148,4 +148,63 @@ test('re-authentication keeps only an unresolved attempt for the same account', 
 
   clearInventoryCart('student-a', storage)
   assert.equal(readBookingDraft('student-a', storage), null, 'a deliberate logout still clears the attempt')
+})
+
+const editAccount = 'student/a'
+const editKey = 'lab-equipment-booking-edit:student%2Fa'
+const editRequest = '94e56ef0-b7f3-4d95-b7f0-02230ad8d8fc'
+const editOperation = 'a6b340cc-ccb0-4140-a6f3-387f8c38af3a'
+const editVersion = '2026-11-20T10:00:00.123456Z'
+const savedEdit = {
+  requestId: editRequest, operationId: editOperation, expectedUpdatedAt: editVersion,
+  attempt: {
+    operationId: editOperation, expectedUpdatedAt: editVersion, subject: form.subject, purpose: form.purposeOther,
+    borrowDate: form.borrowDate, returnDate: form.returnDate,
+    items: [{ inventoryId: editRequest, quantity: 200 }],
+  },
+  items: [{ id: editRequest, name: 'Test beaker', unit: 'pcs', quantity: '2' }],
+}
+
+test('edit storage round-trips the exact attempt and display items under an encoded account key', () => {
+  const storage = createStorage()
+  assert.equal(readBookingEdit(editAccount, storage), null)
+
+  writeBookingEdit(editAccount, savedEdit, storage)
+
+  assert.equal(storage.getItem(editKey), JSON.stringify(savedEdit))
+  assert.deepEqual(readBookingEdit(editAccount, storage), savedEdit)
+  assert.equal(readBookingEdit('student-b', storage), null)
+
+  clearBookingEdit(editAccount, storage)
+
+  assert.equal(readBookingEdit(editAccount, storage), null)
+})
+
+test('logout clears the unresolved edit and reauthentication preserves it', () => {
+  const storage = createStorage()
+  writeBookingEdit(editAccount, savedEdit, storage)
+
+  clearInventoryCartForReauth(editAccount, storage)
+
+  assert.deepEqual(readBookingEdit(editAccount, storage), savedEdit)
+
+  clearInventoryCart(editAccount, storage)
+
+  assert.equal(readBookingEdit(editAccount, storage), null)
+})
+
+test('unreadable edit attempts report how to discard them and are cleared for reauthentication', () => {
+  const storage = createStorage()
+  writeBookingDraft(editAccount, draft, storage)
+
+  for (const unreadable of ['{', JSON.stringify({ ...savedEdit, expectedUpdatedAt: 'invalid' })]) {
+    storage.setItem(editKey, unreadable)
+
+    assert.throws(() => readBookingEdit(editAccount, storage), /Discard them to open the saved request/)
+
+    clearInventoryCartForReauth(editAccount, storage)
+
+    assert.equal(readBookingEdit(editAccount, storage), null)
+    assert.deepEqual(readBookingDraft(editAccount, storage), draft)
+  }
 })

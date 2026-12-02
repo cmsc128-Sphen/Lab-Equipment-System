@@ -11,7 +11,7 @@ function failure(message, code) {
 /** Adapt the agreed API endpoint without coupling the page to an auth provider.
  * Errors carry a code: SESSION_EXPIRED, NETWORK, UNCERTAIN, SERVICE_UNAVAILABLE, REQUEST_FAILED, or the server's error code.
  */
-export function createRequestSubmitter({ endpoint, getAccessToken, fetchImpl = fetch, timeoutMs = 20000 }) {
+export function createRequestSubmitter({ endpoint, method = 'POST', getAccessToken, fetchImpl = fetch, timeoutMs = 20000 }) {
   return async (payload) => {
     let token
     try {
@@ -22,8 +22,8 @@ export function createRequestSubmitter({ endpoint, getAccessToken, fetchImpl = f
     if (!token) throw failure(sessionExpired, 'SESSION_EXPIRED')
     let response
     try {
-      response = await fetchImpl(endpoint, {
-        method: 'POST',
+      response = await fetchImpl(typeof endpoint === 'function' ? endpoint(payload) : endpoint, {
+        method,
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify(payload),
         // A hung request would otherwise keep the form locked.

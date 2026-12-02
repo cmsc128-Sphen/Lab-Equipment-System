@@ -4,7 +4,7 @@ const { uuidPattern, timeZone } = require('../contracts/validation');
 
 const { submissionStatuses } = require('./contracts');
 
-const requestColumns = 'id,request_no,requester_snapshot,subject,purpose,borrow_date,return_date,status,staff_notes,denial_reason,created_at,updated_at';
+const requestColumns = 'id,request_no,requester_snapshot,subject,purpose,borrow_date,return_date,status,staff_notes,denial_reason,created_at,updated_at,cancellation_kind,cancellation_reason,cancelled_at';
 
 const lineColumns = 'id,request_id,item_id,item_name,item_type,unit,quantity_scale,qty_requested,qty_approved,item:items(available,is_active,category:categories(name,is_active))';
 
@@ -203,7 +203,7 @@ async function getStudentBooking(request, response) {
         const signal = AbortSignal.timeout(10000);
 
         const { data, error } = await request.auth.supabase.from('requests')
-            .select(requestColumns).eq('id', request.params.id)
+            .select(`${requestColumns},cancelled_by`).eq('id', request.params.id)
             .eq('requester_id', request.auth.user.id).maybeSingle().abortSignal(signal);
 
         if (error) throw new Error('Receipt unavailable');
@@ -224,8 +224,11 @@ async function getStudentBooking(request, response) {
         // INFO after the complete saved request and lines have loaded.
         console.log(`[INFO] bookings.student_detail_completed lines=${lines.data.length}`);
 
+        const { cancelled_by: cancelledBy, ...detail } = data;
+
         return response.json({ request: {
-            ...data,
+            ...detail,
+            cancelled_by_owner: cancelledBy === request.auth.user.id,
             items: lines.data,
             pickup_instructions: data.status === 'ready' ? getPickupInstructions() : null,
         } });
@@ -327,7 +330,7 @@ async function getStaffBooking(request, response) {
         const signal = AbortSignal.timeout(15000);
 
         const { data, error } = await request.auth.supabase.from('requests')
-            .select(requestColumns)
+            .select(`${requestColumns},cancelled_by,requester_id`)
             .eq('id', request.params.id)
             .maybeSingle()
             .abortSignal(signal);
@@ -359,7 +362,9 @@ async function getStaffBooking(request, response) {
 
         console.log(`[INFO] bookings.admin_detail_completed lines=${lines.length}`);
 
-        return response.json({ booking: { ...data, lines } });
+        const { cancelled_by: cancelledBy, requester_id: requesterId, ...detail } = data;
+
+        return response.json({ booking: { ...detail, cancelled_by_owner: Boolean(cancelledBy) && cancelledBy === requesterId, lines } });
     } catch {
         console.error('[ERROR] bookings.admin_detail_failed nextAction=retry');
 

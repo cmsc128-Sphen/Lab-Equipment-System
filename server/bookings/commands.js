@@ -1,10 +1,10 @@
-const { uuidPattern } = require('../contracts/validation');
+const { uuidPattern, validTimestamp } = require('../contracts/validation');
 
 const { mutationContracts } = require('../contracts/mutations');
 
-const { validSubmission, validDecision } = require('./validation');
+const { validSubmission, validRevision, validDecision, validCancellation } = require('./validation');
 
-const { decisionErrors, submissionErrors, submissionStatuses } = require('./contracts');
+const { decisionErrors, submissionErrors, revisionErrors, cancellationErrors, submissionStatuses } = require('./contracts');
 
 async function submitBooking(request, response) {
     if (!validSubmission(request.body)) {
@@ -56,6 +56,59 @@ async function submitBooking(request, response) {
     }
 }
 
+async function reviseBooking(request, response) {
+    const { id } = request.params;
+
+    if (!validRevision(id, request.body)) {
+        return response.status(400).json({ error: { code: 'BOOKING_INVALID', message: revisionErrors.BOOKING_INVALID[1] } });
+    }
+
+    const { operationId, expectedUpdatedAt, subject, purpose, borrowDate, returnDate, items } = request.body;
+
+    console.log(`[INFO] bookings.revise_started lines=${items.length}`);
+
+    try {
+        const { data, error } = await request.auth.supabase.rpc(mutationContracts.reviseBooking.rpc, {
+            p_request_id: id,
+            p_operation_id: operationId,
+            p_expected_updated_at: expectedUpdatedAt,
+            p_subject: subject,
+            p_purpose: purpose,
+            p_borrow_date: borrowDate,
+            p_return_date: returnDate,
+            p_items: items.map(({ inventoryId, quantity }) => ({ inventoryId, quantity })),
+        }).abortSignal(AbortSignal.timeout(15000));
+
+        if (error) {
+            if (!Object.hasOwn(revisionErrors, error.message)) throw new Error('Revision unavailable');
+
+            const [status, message] = revisionErrors[error.message];
+
+            console.warn(`[WARN] bookings.revise_rejected code=${error.message} nextAction=refresh_or_correct`);
+
+            return response.status(status).json({ error: { code: error.message, message } });
+        }
+
+        if (!data || typeof data.id !== 'string' || !uuidPattern.test(data.id) || data.id.toLowerCase() !== id.toLowerCase()
+            || typeof data.reference !== 'string' || !Object.hasOwn(submissionStatuses, data.status)
+            || typeof data.replayed !== 'boolean' || !validTimestamp(data.updatedAt)
+            || !Number.isInteger(data.revision) || data.revision < 1
+            || (!data.replayed && data.status !== 'pending')) throw new Error('Unexpected result');
+
+        console.log(`[INFO] bookings.revise_completed replayed=${data.replayed}`);
+
+        return response.status(200).json({
+            id: data.id, reference: data.reference, status: submissionStatuses[data.status],
+            updatedAt: data.updatedAt, revision: data.revision, replayed: data.replayed,
+        });
+    } catch {
+        // An uncertain response keeps the original operation available for a deliberate replay.
+        console.error('[ERROR] bookings.revise_failed nextAction=retry_same_payload');
+
+        return response.status(503).json({ error: { code: 'REVISION_UNAVAILABLE', message: "We couldn't confirm your changes were saved. Check again; they won't be saved twice." } });
+    }
+}
+
 async function reviewBooking(request, response) {
     const { action, updatedAt, allocations, staffNotes = '', denialReason = '' } = request.body || {};
 
@@ -99,4 +152,62 @@ async function reviewBooking(request, response) {
     }
 }
 
-module.exports = { submitBooking, reviewBooking };
+async function cancelBooking(request, response, { staff }) {
+    const { id } = request.params;
+
+    if (!validCancellation(id, request.body, { staff })) {
+        return response.status(400).json({ error: { code: 'BOOKING_INVALID', message: cancellationErrors.BOOKING_INVALID[1] } });
+    }
+
+    const { expectedUpdatedAt, reason = null } = request.body;
+
+    const action = staff ? request.body.action : 'cancel';
+
+    console.log(`[INFO] bookings.cancel_started action=${action}`);
+
+    try {
+        const { data, error } = await request.auth.supabase.rpc(mutationContracts.cancelBooking.rpc, {
+            p_request_id: id,
+            p_expected_updated_at: expectedUpdatedAt,
+            p_action: action,
+            p_reason: reason,
+        }).abortSignal(AbortSignal.timeout(15000));
+
+        if (error) {
+            if (!Object.hasOwn(cancellationErrors, error.message)) throw new Error('Cancellation unavailable');
+
+            const [status, message] = cancellationErrors[error.message];
+
+            console.warn(`[WARN] bookings.cancel_rejected code=${error.message} nextAction=refresh_or_correct`);
+
+            return response.status(status).json({ error: { code: error.message, message } });
+        }
+
+        if (!data || typeof data.id !== 'string' || data.id.toLowerCase() !== id.toLowerCase()
+            || typeof data.reference !== 'string' || data.status !== 'cancelled'
+            || !['cancelled', 'expired'].includes(data.kind) || !validTimestamp(data.updatedAt)
+            || !Number.isSafeInteger(data.released) || data.released < 0) throw new Error('Unexpected result');
+
+        return response.status(200).json({
+            id: data.id, reference: data.reference, status: submissionStatuses.cancelled,
+            kind: data.kind, updatedAt: data.updatedAt, released: data.released,
+        });
+    } catch {
+        console.error('[ERROR] bookings.cancel_failed nextAction=refresh_before_retry');
+
+        return response.status(503).json({ error: {
+            code: 'CANCEL_UNAVAILABLE',
+            message: "We couldn't confirm the cancellation. Refresh to see the current status before trying again.",
+        } });
+    }
+}
+
+function cancelOwnBooking(request, response) {
+    return cancelBooking(request, response, { staff: false });
+}
+
+function cancelStaffBooking(request, response) {
+    return cancelBooking(request, response, { staff: true });
+}
+
+module.exports = { submitBooking, reviseBooking, reviewBooking, cancelOwnBooking, cancelStaffBooking };
