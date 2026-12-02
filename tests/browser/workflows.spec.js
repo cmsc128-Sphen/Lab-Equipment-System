@@ -87,7 +87,7 @@ test('late-loading categories use the chosen type and created items retain their
         ] } })
     })
 
-    await page.route('**/api/admin/inventory*', async (route) => {
+    await page.route('**/api/admin/inventory**', async (route) => {
         if (route.request().method() === 'POST') {
             created = route.request().postDataJSON()
 
@@ -138,6 +138,56 @@ test('late-loading categories use the chosen type and created items retain their
 
     // A default threshold of 50 mL would incorrectly label this as low stock.
     await expect(page.locator('.ai-status-available')).toBeVisible()
+})
+
+test('item detail edits can be cancelled or saved and remain visible after reload', async ({ page }) => {
+    let item = inventoryItem({ tags: ['glassware', 'borosilicate'] })
+    let editCalls = 0
+
+    await page.route('**/api/admin/inventory**', async (route) => {
+        if (route.request().method() === 'PATCH') {
+            editCalls += 1
+            const body = route.request().postDataJSON()
+            item = { ...item, ...body, updatedAt: '2026-12-01T00:01:00Z' }
+            await route.fulfill({ json: { ok: true, result: {
+                itemId: item.id, updatedAt: item.updatedAt, replayed: false,
+            } } })
+            return
+        }
+
+        await route.fulfill({ json: { items: [item], total: 1, page: 1, limit: 200, truncated: false } })
+    })
+
+    await signInAs(page, 'staff')
+    await page.goto('/inventory/admin/items')
+    await page.locator('.ai-item-button').click()
+
+    const detail = page.getByRole('region', { name: 'Selected item details' })
+    await detail.getByRole('button', { name: 'Edit details' }).click()
+
+    let dialog = page.getByRole('dialog')
+    await dialog.getByLabel('Item name').fill('Cancelled name')
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(dialog).toHaveCount(0)
+    await expect(detail.getByRole('heading', { name: 'Test beaker' })).toBeVisible()
+    expect(editCalls).toBe(0)
+
+    await detail.getByRole('button', { name: 'Edit details' }).click()
+    dialog = page.getByRole('dialog')
+    await dialog.getByLabel('Item name').fill('Updated beaker')
+    await dialog.getByLabel('Tags').fill('glassware, updated')
+    await dialog.getByRole('button', { name: 'Save changes', exact: true }).click()
+    await expect(dialog).toHaveCount(0)
+    await expect(detail.getByRole('heading', { name: 'Updated beaker' })).toBeVisible()
+    await expect(detail.getByText('glassware, updated', { exact: true })).toBeVisible()
+    expect(item.tags).toEqual(['glassware', 'updated'])
+    expect(editCalls).toBe(1)
+
+    await page.reload()
+    await page.locator('.ai-item-button').click()
+    await expect(page.getByRole('region', { name: 'Selected item details' })
+        .getByRole('heading', { name: 'Updated beaker' })).toBeVisible()
+    await expect(page.getByText('glassware, updated', { exact: true })).toBeVisible()
 })
 
 test('sorting preserves staff edits and a version conflict cannot be bypassed by sorting again', async ({ page }) => {

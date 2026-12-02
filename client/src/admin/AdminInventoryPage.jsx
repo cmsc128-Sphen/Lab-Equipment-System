@@ -47,7 +47,7 @@ function Balance({ label, value, tone }) {
   )
 }
 
-function ItemDetail({ item, onClose }) {
+function ItemDetail({ item, onClose, onEdit }) {
   const { available, reserved, checkedOut, unusable } = item.stock
   const total = available + reserved + checkedOut + unusable
   const show = (amount) => formatQuantity(amount, item.quantityScale, item.unit)
@@ -61,6 +61,7 @@ function ItemDetail({ item, onClose }) {
         </div>
         <div className="ai-detail-side">
           <StatusPill status={getItemStatus(item)} />
+          <button className="ai-action" onClick={onEdit} type="button">Edit details</button>
           <button className="ai-action" onClick={onClose} type="button">Close</button>
         </div>
       </div>
@@ -85,6 +86,9 @@ function ItemDetail({ item, onClose }) {
         <div><dt>Type</dt><dd>{item.type}</dd></div>
         <div><dt>Unit</dt><dd>{item.unit}</dd></div>
         <div><dt>Low-stock threshold</dt><dd>{show(item.lowStockThreshold)}</dd></div>
+        <div><dt>Location</dt><dd className="ai-plain">{item.location || '—'}</dd></div>
+        <div><dt>Specification</dt><dd className="ai-plain">{item.specification || '—'}</dd></div>
+        <div><dt>Tags</dt><dd className="ai-plain">{item.tags?.length ? item.tags.join(', ') : '—'}</dd></div>
         <div><dt>Catalogue state</dt><dd>{item.isActive ? 'Active' : 'Retired'}</dd></div>
       </dl>
 
@@ -615,6 +619,199 @@ function AddItemModal({ onClose, onSuccess }) {
   )
 }
 
+function EditDetailsModal({ item, onClose, onSuccess }) {
+  const inFlight = useRef(false)
+
+  // Created on the first save and kept until the outcome is known, so a lost response can be retried safely.
+  const intent = useRef(null)
+
+  const [liveItem, setLiveItem] = useState(item)
+  const [name, setName] = useState(item.name)
+  const [specification, setSpecification] = useState(item.specification ?? '')
+  const [location, setLocation] = useState(item.location ?? '')
+  const [tagsInput, setTagsInput] = useState((item.tags ?? []).join(', '))
+  const [thresholdInput, setThresholdInput] = useState(String(item.lowStockThreshold / item.quantityScale))
+  const [reason, setReason] = useState('')
+  const [conflict, setConflict] = useState(false)
+  const [uncertain, setUncertain] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
+  const [submitError, setSubmitError] = useState('')
+
+  const isPcs = liveItem.unit === 'pcs'
+  const show = (amount) => formatQuantity(amount, liveItem.quantityScale, liveItem.unit)
+
+  const validName = name.trim().length >= 1 && name.trim().length <= 200
+  const validThreshold = hasValidPrecision(thresholdInput, isPcs)
+  const scaledThreshold = validThreshold ? Math.round(Number(thresholdInput) * liveItem.quantityScale) : null
+  const tags = tagsInput.split(',').map((tag) => tag.trim()).filter(Boolean)
+  const validTags = tags.length <= 20
+
+  const changes = {}
+
+  if (name.trim() !== liveItem.name) changes.name = name.trim()
+  if (specification.trim() !== (liveItem.specification ?? '')) changes.specification = specification.trim()
+  if (location.trim() !== (liveItem.location ?? '')) changes.location = location.trim()
+  if (scaledThreshold !== null && scaledThreshold !== liveItem.lowStockThreshold) changes.lowStockThreshold = scaledThreshold
+  if (JSON.stringify(tags) !== JSON.stringify(liveItem.tags ?? [])) changes.tags = tags
+
+  const hasChanges = Object.keys(changes).length > 0
+  const canSave = validName && validThreshold && validTags && (hasChanges || uncertain) && !submitting
+
+  async function handleSave() {
+    if (inFlight.current || !canSave) return
+
+    inFlight.current = true
+
+    setSubmitting(true)
+    setSubmitError('')
+
+    try {
+      intent.current ??= {
+        id: liveItem.id,
+        operationId: crypto.randomUUID(),
+        expectedUpdatedAt: liveItem.updatedAt,
+        ...changes,
+        ...(reason.trim() ? { reason: reason.trim() } : {}),
+      }
+
+      await inventoryClient.updateItem(intent.current)
+
+      onSuccess()
+    } catch (err) {
+      if (err.code === 'ITEM_CONFLICT' && err.currentItem) {
+        // The server rejected this attempt before saving, so the next one can safely use a new key.
+        intent.current = null
+
+        setUncertain(false)
+        setConflict(true)
+        setLiveItem((prev) => ({
+          ...prev,
+          name: err.currentItem.name,
+          specification: err.currentItem.specification,
+          location: err.currentItem.location,
+          lowStockThreshold: err.currentItem.lowStockThreshold,
+          tags: err.currentItem.tags ?? [],
+          updatedAt: err.currentItem.updatedAt,
+        }))
+      } else if (err.status >= 400 && err.status < 500 && err.code !== 'OPERATION_ID_REUSED') {
+        intent.current = null
+
+        setUncertain(false)
+        setSubmitError(err.message || 'Unable to save the item details.')
+      } else {
+        // Keep the original intent locked until an ambiguous response is resolved.
+        setUncertain(true)
+        setSubmitError(err.message || 'Unable to confirm the edit. Retry this same change safely.')
+      }
+    } finally {
+      inFlight.current = false
+
+      setSubmitting(false)
+    }
+  }
+
+  const locked = submitting || uncertain
+
+  return (
+    <div className="ai-modal-backdrop" role="presentation" onClick={(e) => { if (e.target === e.currentTarget && !submitting) onClose() }}>
+      <div className="ai-modal" role="dialog" aria-modal="true" aria-labelledby="ai-edit-title">
+        <h2 id="ai-edit-title">{conflict ? 'Review the updated details' : 'Edit item details'}</h2>
+        <p className="ai-modal-item">{liveItem.code}</p>
+        <p className="ai-modal-meta">{capitalize(liveItem.type)} · Unit: {liveItem.unit} · Stock quantities are changed with Adjust stock.</p>
+
+        {uncertain && <p className="ai-modal-banner ai-modal-banner-warn" role="status">This edit may already be saved. Retry confirmation to check the original operation; it will not edit the item twice.</p>}
+
+        {conflict && (
+          <div className="ai-modal-banner ai-modal-banner-warn" role="alert">
+            This item changed while you were editing. Your entries are kept; review them against the current details before confirming.
+          </div>
+        )}
+
+        {submitError && <div className="ai-modal-banner ai-modal-banner-error" role="alert">{submitError}</div>}
+
+        {conflict && (
+          <div className="ai-modal-compare">
+            <p><strong>Current name:</strong> {liveItem.name}</p>
+            <p><strong>Current location:</strong> {liveItem.location || '—'}</p>
+            <p><strong>Current specification:</strong> {liveItem.specification || '—'}</p>
+            <p><strong>Current low-stock threshold:</strong> {show(liveItem.lowStockThreshold)}</p>
+          </div>
+        )}
+
+        <div className="ai-modal-fields">
+          <label className="ai-field">
+            <span>Item name</span>
+            <input type="text" value={name} onChange={(e) => setName(e.target.value)} maxLength={200} disabled={locked} />
+          </label>
+
+          <div className="ai-modal-row">
+            <label className="ai-field">
+              <span>Location</span>
+              <input type="text" value={location} onChange={(e) => setLocation(e.target.value)} maxLength={200} disabled={locked} />
+            </label>
+
+            <label className="ai-field">
+              <span>Low-stock threshold ({liveItem.unit})</span>
+              <input
+                type="number"
+                min="0"
+                step={isPcs ? '1' : '0.01'}
+                value={thresholdInput}
+                onChange={(e) => setThresholdInput(e.target.value)}
+                disabled={locked}
+              />
+              <small>{isPcs ? 'Whole pieces only.' : 'Up to 2 decimal places.'}</small>
+            </label>
+          </div>
+
+          <label className="ai-field">
+            <span>Specification</span>
+            <input type="text" value={specification} onChange={(e) => setSpecification(e.target.value)} maxLength={1000} disabled={locked} />
+          </label>
+
+          <label className="ai-field">
+            <span>Tags</span>
+            <input
+              type="text"
+              value={tagsInput}
+              onChange={(e) => setTagsInput(e.target.value)}
+              maxLength={2000}
+              disabled={locked}
+              aria-invalid={!validTags}
+              aria-describedby={!validTags ? 'ai-edit-tags-error' : undefined}
+              placeholder="Separate tags with commas"
+            />
+            <small>Enter up to 20 tags, separated by commas.</small>
+            {!validTags && <small className="ai-modal-banner-error" id="ai-edit-tags-error" role="alert">Use no more than 20 tags.</small>}
+          </label>
+
+          <label className="ai-field">
+            <span>Reason (optional)</span>
+            <input
+              type="text"
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              maxLength={2000}
+              disabled={locked}
+              placeholder="e.g. Corrected the label after a stock check."
+            />
+            <small>Saved with who changed what and when.</small>
+          </label>
+        </div>
+
+        <div className="ai-modal-actions">
+          <button className="ai-button" type="button" onClick={onClose} disabled={submitting}>
+            {uncertain ? 'Close for now' : 'Cancel'}
+          </button>
+          <button className="ai-button ai-add" type="button" disabled={!canSave} onClick={handleSave}>
+            {submitting ? 'Saving...' : uncertain ? 'Retry confirmation' : conflict ? 'Confirm updated change' : 'Save changes'}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 function AdminInventoryPage() {
   const [items, setItems] = useState([])
   const [loading, setLoading] = useState(true)
@@ -622,6 +819,7 @@ function AdminInventoryPage() {
   const [truncated, setTruncated] = useState(false)
   const [refreshVersion, setRefreshVersion] = useState(0)
   const [adjustItem, setAdjustItem] = useState(null)
+  const [editItem, setEditItem] = useState(null)
   const [showAddModal, setShowAddModal] = useState(false)
   const [query, setQuery] = useState('')
   const [type, setType] = useState('All')
@@ -849,7 +1047,7 @@ function AdminInventoryPage() {
       </section>
 
       <div ref={detailRef}>
-        {selectedItem && <ItemDetail item={selectedItem} onClose={() => setSelectedId(null)} />}
+        {selectedItem && <ItemDetail item={selectedItem} onClose={() => setSelectedId(null)} onEdit={() => setEditItem(selectedItem)} />}
       </div>
 
       {adjustItem && (
@@ -858,6 +1056,17 @@ function AdminInventoryPage() {
           onClose={() => setAdjustItem(null)}
           onSuccess={() => {
             setAdjustItem(null)
+            setRefreshVersion((version) => version + 1)
+          }}
+        />
+      )}
+
+      {editItem && (
+        <EditDetailsModal
+          item={editItem}
+          onClose={() => setEditItem(null)}
+          onSuccess={() => {
+            setEditItem(null)
             setRefreshVersion((version) => version + 1)
           }}
         />

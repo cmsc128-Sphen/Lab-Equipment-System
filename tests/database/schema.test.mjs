@@ -82,10 +82,10 @@ test('database migrations and workflow contracts pass on an isolated Postgres da
             const result = await database.query(`
                 select p.proname,p.prosecdef,has_function_privilege('anon',p.oid,'execute') as anonymous
                 from pg_proc p join pg_namespace n on n.oid=p.pronamespace
-                where n.nspname='public' and p.proname in ('create_inventory_item','adjust_inventory_stock')
+                where n.nspname='public' and p.proname in ('create_inventory_item','adjust_inventory_stock','update_inventory_item_details')
             `)
 
-            assert.equal(result.rows.length, 2)
+            assert.equal(result.rows.length, 3)
 
             for (const row of result.rows) {
                 assert.equal(row.prosecdef, false, row.proname)

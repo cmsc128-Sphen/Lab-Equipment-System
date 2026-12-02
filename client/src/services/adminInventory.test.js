@@ -45,6 +45,29 @@ test('an empty or mismatched creation response is not treated as a saved item', 
     }
 })
 
+test('item detail edits send tags without changing their representation', async () => {
+    let sent
+    const client = createAdminInventoryClient({ getAccessToken: async () => 'staff', useMock: false,
+        fetchImpl: async (url, options) => {
+            sent = { url, options, body: JSON.parse(options.body) }
+            return Response.json({ ok: true, result: {
+                itemId: 'item-1', updatedAt: '2026-12-01T00:01:00Z', replayed: false,
+            } })
+        },
+    })
+
+    await client.updateItem({
+        id: 'item-1',
+        expectedUpdatedAt: '2026-12-01T00:00:00Z',
+        operationId: 'operation-1',
+        tags: ['glassware', 'borosilicate'],
+    })
+
+    assert.equal(sent.options.method, 'PATCH')
+    assert.deepEqual(sent.body.tags, ['glassware', 'borosilicate'])
+    assert.equal(sent.body.expectedUpdatedAt, '2026-12-01T00:00:00Z')
+})
+
 test('staff catalogue fetches later pages before returning searchable items', async () => {
     const calls = []
 

@@ -6,6 +6,8 @@ const { listStudentInventory, listStaffInventory, listCategories } = require('./
 
 const { adjustStock, createItem } = require('./commands');
 
+const { editItemDetails } = require('./details');
+
 function createInventoryRouter(authenticate = createAuthenticationMiddleware()) {
     const router = express.Router();
 
@@ -18,6 +20,8 @@ function createInventoryRouter(authenticate = createAuthenticationMiddleware()) 
     router.get('/admin/categories', authenticate, requireRoles('lab_aid', 'admin'), listCategories);
 
     router.post('/admin/inventory', authenticate, requireRoles('lab_aid', 'admin'), createItem);
+
+    router.patch('/admin/inventory/:id', authenticate, requireRoles('lab_aid', 'admin'), editItemDetails);
 
     return router;
 }
