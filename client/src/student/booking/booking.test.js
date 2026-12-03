@@ -358,3 +358,36 @@ test('unchanged revisions compare trimmed text, custom purpose and item quantiti
   assert.equal(sameBookingContent({ ...payload, purpose: 'Research' }, request), false)
   assert.equal(sameBookingContent({ ...payload, items: [{ ...payload.items[0], quantity: 300 }, payload.items[1]] }, request), false)
 })
+
+
+test('quota and rationing rejections preserve the payload and expose actionable retry feedback', async () => {
+    const sent = []
+
+    const payload = bookingPayload(form, [equipment], 'quota-draft-key')
+
+    const submit = createRequestSubmitter({
+        endpoint: '/api/bookings',
+        getAccessToken: async () => 'student-token',
+        fetchImpl: async (_url, options) => {
+            sent.push(JSON.parse(options.body))
+
+            if (sent.length === 1) return Response.json({ error: {
+                code: 'SUBMISSION_RATE_LIMITED', message: 'Try again in 10 minutes. Your entries are kept.',
+                retryAfterSeconds: 600,
+            } }, { status: 429 })
+
+            return Response.json({ reference: 'REQ-QUOTA', status: 'Pending' })
+        },
+    })
+
+    // A known transactional quota rejection does not erase the form or replace its key.
+    await assert.rejects(submit(payload), { code: 'SUBMISSION_RATE_LIMITED', message: 'Try again in 10 minutes. Your entries are kept.' })
+
+    assert.equal(isUncertainFailure('SUBMISSION_RATE_LIMITED'), false)
+
+    assert.equal(isUncertainFailure('RATION_LIMIT_EXCEEDED'), false)
+
+    assert.equal((await submit(payload)).reference, 'REQ-QUOTA')
+
+    assert.deepEqual(sent, [payload, payload])
+})

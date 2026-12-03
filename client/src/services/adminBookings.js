@@ -1,3 +1,5 @@
+import { pickupPayload } from './pickupDraft.js'
+
 export const bookingStatuses = {
     pending: 'Pending',
     approved: 'Approved',
@@ -79,10 +81,20 @@ export function toAdminBooking(row) {
 }
 
 export function createAdminBookingClient({ getAccessToken, fetchImpl = fetch }) {
-    async function request(path, options = {}, { cancellation = false } = {}) {
-        const token = await getAccessToken()
+    async function request(path, options = {}, { cancellation = false, pickup = false } = {}) {
+        let token
 
-        if (!token) throw new Error('Sign in again to review bookings.')
+        try {
+            token = await getAccessToken()
+        } catch (error) {
+            if (pickup) throw Object.assign(new Error('Your session could not be checked. Sign in again, then check the saved pickup.'), { code: 'SESSION_EXPIRED' })
+
+            throw error
+        }
+
+        if (!token) throw Object.assign(new Error('Sign in again to review bookings.'), { code: 'SESSION_EXPIRED' })
+
+        options.signal?.throwIfAborted()
 
         const timeout = AbortSignal.timeout(25000)
 
@@ -100,10 +112,14 @@ export function createAdminBookingClient({ getAccessToken, fetchImpl = fetch }) 
         } catch (error) {
             if (options.signal?.aborted) throw error
 
+            if (pickup) throw Object.assign(new Error('Pickup may already be saved. Check the original operation again.'), { code: 'PICKUP_UNCERTAIN' })
+
             if (cancellation) throw cancellationUnavailable()
 
             throw new Error('Could not reach the booking API. Refresh bookings before trying again.')
         }
+
+        if (pickup && response.status === 401) throw Object.assign(new Error('Your session expired. Sign in again, then check the saved pickup.'), { code: 'SESSION_EXPIRED' })
 
         if (response.status === 204 && !cancellation) return null
 
@@ -119,6 +135,12 @@ export function createAdminBookingClient({ getAccessToken, fetchImpl = fetch }) 
             }
 
             if (result.status !== 'Cancelled') throw cancellationUnavailable()
+        }
+
+        if (pickup && !response.ok) {
+            throw Object.assign(new Error(result?.error?.message || 'Unable to confirm pickup. Check the original operation again.'), {
+                code: result?.error?.code ?? 'PICKUP_UNCERTAIN', status: response.status,
+            })
         }
 
         if (!response.ok) throw new Error(result?.error?.message || 'Unable to load or save the booking. Refresh and try again.')
@@ -174,6 +196,31 @@ export function createAdminBookingClient({ getAccessToken, fetchImpl = fetch }) 
             }
 
             return toAdminBooking(result.booking)
+        },
+
+        async pickup(intent, { signal } = {}) {
+            const payload = pickupPayload(intent)
+
+            const result = await request(`/${intent.requestId}/pickup`, {
+                method: 'POST',
+                body: JSON.stringify(payload),
+                signal,
+            }, { pickup: true })
+
+            const receipt = result?.result
+
+            const status = bookingStatuses[receipt?.status] ?? (Object.values(bookingStatuses).includes(receipt?.status) ? receipt.status : null)
+
+            if (result?.ok !== true || typeof receipt?.requestId !== 'string'
+                || receipt.requestId.toLowerCase() !== intent.requestId.toLowerCase()
+                || typeof receipt.operationId !== 'string' || receipt.operationId.toLowerCase() !== intent.operationId.toLowerCase()
+                || typeof receipt.reference !== 'string' || !['Claimed', 'Closed'].includes(status)
+                || typeof receipt.updatedAt !== 'string' || !Number.isFinite(Date.parse(receipt.updatedAt))
+                || typeof receipt.replayed !== 'boolean') {
+                throw Object.assign(new Error('The pickup result could not be confirmed. Check the original operation again.'), { code: 'PICKUP_UNCERTAIN' })
+            }
+
+            return { ...receipt, status }
         },
 
         async decide(booking, action) {

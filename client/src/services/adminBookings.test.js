@@ -4,6 +4,8 @@ import assert from 'node:assert/strict'
 
 import { createAdminBookingClient, toAdminBooking } from './adminBookings.js'
 
+import { createPickupIntent } from './pickupDraft.js'
+
 function bookingRow(id = 'request-one') {
     return {
         id, request_no: 'REQ-2026-1', status: 'pending', updated_at: '2026-11-20T10:00:00.123456+00:00',
@@ -148,6 +150,35 @@ test('staff booking mapping includes cancellation details when saved', () => {
     assert.deepEqual(toAdminBooking({
         ...row, status: 'cancelled', cancellation_kind: 'cancelled', cancelled_at: row.updated_at, cancelled_by_owner: true,
     }).cancellation, { kind: 'cancelled', reason: '', at: row.updated_at, byOwner: true })
+})
+
+test('staff pickup posts exact hundredths, original version and a stable operation key', async () => {
+    const booking = toAdminBooking({
+        ...bookingRow('11111111-1111-4111-8111-111111111111'),
+        status: 'ready',
+        lines: [{ ...bookingRow().lines[0], id: '22222222-2222-4222-8222-222222222222', qty_approved: 15050 }],
+    })
+
+    let payload
+    const client = createAdminBookingClient({
+        getAccessToken: async () => 'session',
+        fetchImpl: async (url, options) => {
+            payload = JSON.parse(options.body)
+            assert.equal(url, `/api/admin/bookings/${booking.id}/pickup`)
+            return json({ ok: true, result: { requestId: booking.id, reference: booking.requestNumber, status: 'Claimed', operationId: payload.operationId, updatedAt: '2026-11-20T10:00:01Z', replayed: false } })
+        },
+    })
+
+    const intent = createPickupIntent(booking, { [booking.items[0].id]: 125.5 }, 'Verified partial handover', '11111111-1111-4111-8111-111111111111')
+
+    const result = await client.pickup(intent)
+
+    assert.equal(result.replayed, false)
+    assert.deepEqual(payload.items, [{ requestItemId: booking.items[0].id, quantity: 12550 }])
+    assert.equal(payload.expectedUpdatedAt, booking.updatedAt)
+    assert.equal(payload.notes, 'Verified partial handover')
+
+    assert.throws(() => createPickupIntent(booking, { [booking.items[0].id]: 200 }, 'Too much'), /less than the allocation/)
 })
 
 test('staff cancellation posts the action, loaded version and reason with the current token', async () => {

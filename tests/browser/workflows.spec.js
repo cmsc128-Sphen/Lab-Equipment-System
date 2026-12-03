@@ -26,6 +26,19 @@ test('student and staff routes remain separated and the staff inventory alias st
     await expect(page.getByRole('heading', { name: 'Records', exact: true })).toBeVisible()
 })
 
+test('staff booking review renders before any booking is selected', async ({ page }) => {
+    await page.route('**/api/admin/bookings?*', (route) => route.fulfill({
+        json: { bookings: [], total: 0, page: 1, limit: 20, truncated: false },
+    }))
+
+    await signInAs(page, 'staff')
+
+    await page.goto('/inventory/admin')
+
+    await expect(page.getByRole('heading', { name: 'Booking review', exact: true })).toBeVisible()
+    await expect(page.getByText('No bookings have been submitted yet.', { exact: true })).toBeVisible()
+})
+
 test('an expired reset link stays invalid with an existing login, including after refresh', async ({ page }) => {
     await signInAs(page)
 

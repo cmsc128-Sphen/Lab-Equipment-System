@@ -2,6 +2,8 @@ const { uuidPattern, validTimestamp } = require('../contracts/validation');
 
 const { mutationContracts } = require('../contracts/mutations');
 
+const { sendSubmissionLimit } = require('../contracts/submissionLimits');
+
 const { validSubmission, validRevision, validDecision, validCancellation } = require('./validation');
 
 const { decisionErrors, submissionErrors, revisionErrors, cancellationErrors, submissionStatuses } = require('./contracts');
@@ -29,6 +31,8 @@ async function submitBooking(request, response) {
         }).abortSignal(AbortSignal.timeout(15000));
 
         if (error) {
+            if (sendSubmissionLimit(response, error)) return;
+
             const known = submissionErrors[error.message];
 
             if (!known) throw new Error('Submission unavailable');

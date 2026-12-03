@@ -8,7 +8,7 @@ const mutationContracts = Object.freeze({
         recovery: 'retry_same_payload',
         uncertainCode: 'SUBMISSION_UNAVAILABLE',
     }),
-    // Database RPCs available after the S4-09 migration; HTTP adapters belong to the feature cards.
+    // Shared lifecycle operations; feature owners connect their pages to these guarded adapters.
     checkoutBooking: Object.freeze({
         rpc: 'checkout_booking',
         operationKey: 'operationId',
@@ -22,6 +22,55 @@ const mutationContracts = Object.freeze({
         expectedVersion: 'expectedUpdatedAt',
         recovery: 'retry_same_payload',
         uncertainCode: 'RETURN_UNCERTAIN',
+    }),
+    inspectReturn: Object.freeze({
+        rpc: 'inspect_return_request',
+        operationKey: 'operationId',
+        expectedVersion: 'expectedUpdatedAt',
+        recovery: 'retry_same_payload',
+        uncertainCode: 'INSPECTION_UNCERTAIN',
+    }),
+    flagMissing: Object.freeze({
+        rpc: 'flag_missing_equipment',
+        operationKey: 'operationId',
+        expectedVersion: 'expectedUpdatedAt',
+        recovery: 'retry_same_payload',
+        uncertainCode: 'MISSING_UNCERTAIN',
+    }),
+    resolveLoss: Object.freeze({
+        rpc: 'resolve_missing_equipment_loss',
+        operationKey: 'operationId',
+        expectedVersion: 'expectedUpdatedAt',
+        recovery: 'retry_same_payload',
+        uncertainCode: 'LOSS_UNCERTAIN',
+    }),
+    resolveDamage: Object.freeze({
+        rpc: 'resolve_damaged_inventory',
+        operationKey: 'operationId',
+        expectedVersion: 'expectedUpdatedAt',
+        recovery: 'retry_same_payload',
+        uncertainCode: 'DAMAGE_RESOLUTION_UNCERTAIN',
+    }),
+    recordChemicalUsage: Object.freeze({
+        rpc: 'record_chemical_usage',
+        operationKey: 'operationId',
+        expectedVersion: 'expectedUpdatedAt',
+        recovery: 'retry_same_payload',
+        uncertainCode: 'CHEMICAL_USAGE_UNCERTAIN',
+    }),
+    correctChemicalUsage: Object.freeze({
+        rpc: 'correct_chemical_usage',
+        operationKey: 'operationId',
+        expectedVersion: 'expectedUpdatedAt',
+        recovery: 'retry_same_payload',
+        uncertainCode: 'CHEMICAL_USAGE_UNCERTAIN',
+    }),
+    setRationing: Object.freeze({
+        rpc: 'set_inventory_rationing',
+        operationKey: 'operationId',
+        expectedVersion: 'expectedUpdatedAt',
+        recovery: 'retry_same_payload',
+        uncertainCode: 'RATIONING_UNCERTAIN',
     }),
     reviseBooking: Object.freeze({
         rpc: 'revise_booking',

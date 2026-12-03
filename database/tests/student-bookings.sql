@@ -1,6 +1,9 @@
 -- Integration checks for public.submit_booking against the existing MOCK fixtures. Every change is rolled back.
 begin;
 
+-- This fixture exercises booking validation, not quota exhaustion (covered separately).
+update les_private.submission_limits set window_limit = 1000, daily_limit = 1000;
+
 update auth.users set email_confirmed_at = now(), banned_until = null
 where id in (select id from public.profiles where id_number in ('MOCK-STUDENT-001', 'MOCK-ADMIN-001'));
 
