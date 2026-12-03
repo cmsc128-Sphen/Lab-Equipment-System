@@ -5,8 +5,9 @@ ownership and acceptance gates, see [S4-09 team handoff](s4-09-team-handoff.md).
 This document describes the existing first-slice interfaces; the handoff clearly
 labels the new operations still to implement.
 
-The follow-up shared write adapters and database operations are now implemented
-locally on `feat/s4-09`; see [S4-08/S4-09 implementation status](s4-08-09-implementation.md).
+The follow-up shared write adapters and database operations are implemented,
+and both follow-up migrations were deployed to hosted Supabase on 2026-12-03;
+see [S4-08/S4-09 implementation status](s4-08-09-implementation.md).
 The first-slice description below is historical where it says inspection or
 HTTP mutations are unavailable. Feature UI/read integration remains separate.
 

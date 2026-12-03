@@ -1,9 +1,11 @@
 # S4-08 and S4-09 implementation status
 
-Implemented locally on `feat/s4-09`, 2026-12-03. Hosted Supabase has not been
-changed by this implementation. No real email, account or inventory mutation was
-used for these tests. Feature-page integration and deployed acceptance remain
-separate from this shared backend work.
+Implemented on `feat/s4-09`; both migrations were applied to hosted Supabase on
+2026-12-03. Hosted lifecycle and quota/rationing SQL regressions passed inside
+rolled-back transactions. Existing application-table checksums were unchanged;
+all four Auth accounts remain. No test fixtures or notification events persisted.
+Feature-page integration and browser acceptance remain separate from this
+shared backend verification.
 
 The pickup branch now integrates this backend and connects its pickup UI with
 persistent same-operation recovery. See [pickup confirmation](pickup-confirmation.md)
@@ -12,8 +14,10 @@ The verification totals below describe the original backend implementation.
 
 ## Migrations
 
-Apply these after the earlier migrations, using the normal reviewed migration
-process. Never replace/re-run the baseline schema or seed fixtures on hosted data.
+Both migrations below are deployed, with hosted history versions matching these
+filenames after exact SQL comparison. Do not reapply them to the hosted project.
+For a new environment, apply them after the earlier migrations. Never replace or
+rerun the baseline schema against existing hosted data.
 
 1. `20261203021135_lifecycle_inspection_and_resolutions.sql`: guarded inspection,
    damage incidents and repair/disposal, missing flags and admin loss resolution,
@@ -21,6 +25,15 @@ process. Never replace/re-run the baseline schema or seed fixtures on hosted dat
 2. `20261203021137_rationing_and_submission_limits.sql`: item rationing policies,
    policy history, database submission quotas and guarded integrations with
    existing booking submission, edits, approval and return reporting.
+
+Hosted verification confirmed RLS on all eight new public tables, no direct
+client writes, authenticated-only public invoker RPCs, and revoked client/service
+execution of internal core and quota helpers. Existing item rationing defaults
+are disabled; quotas are 5 bookings/10 minutes and 30/24 hours, and 10 return
+reports/10 minutes and 100/24 hours. Security advisors reported only intentional
+no-policy private tables and the existing disabled leaked-password protection.
+See [private-table advisory](https://supabase.com/docs/guides/database/database-linter?lint=0008_rls_enabled_no_policy)
+and [password protection](https://supabase.com/docs/guides/auth/password-security#password-strength-and-leaked-password-protection).
 
 The local branch may not yet include other already-deployed migrations, notably
 S4-01's `20261202145849_verified_registration_claims.sql`. Integrate the deployed

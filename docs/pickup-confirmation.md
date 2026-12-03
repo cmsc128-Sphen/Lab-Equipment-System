@@ -45,9 +45,10 @@ guards. The duplicate, explicitly undeployed
 `20261203090000_pickup_completion_status.sql` was removed so it cannot overwrite
 those guards later. No additional migration was created for this pickup fix.
 
-Hosted Supabase has not been modified. Its migration history was checked on
-2026-12-03: the removed duplicate and the two new S4-09 migrations are not deployed.
-Reconcile all already-deployed migration history before deployment, including
+Both S4-09 migrations were applied to hosted Supabase on 2026-12-03. Hosted
+lifecycle and quota/rationing regressions passed with fixtures rolled back;
+existing application data was preserved. The removed duplicate was not deployed.
+Reconcile all already-deployed migration history before CLI deployment, including
 the S4-01 migration if it is missing from the integrated branch. Follow
 [S4-08/S4-09 deployment notes](s4-08-09-implementation.md).
 

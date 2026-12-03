@@ -166,18 +166,18 @@ Sign in with an active, verified student account and open `/student/booking`. Th
 
 The S4-09 [pickup/return foundation](docs/pickup-return-contracts.md) adds an
 additive migration for physical pickup, return reports, fulfillment balances and
-inspection structure. Its database RPCs have local isolated tests; the migration
-has not been applied to hosted Supabase, and feature pages/HTTP adapters and
-inspection stock reconciliation remain unfinished.
+inspection structure. The foundation and follow-up S4-08/S4-09 migrations are
+deployed to hosted Supabase. Guarded inspection and stock reconciliation are
+implemented; remaining feature-page integration belongs to the respective cards.
 
 ## Checks
 
-S4-08/S4-09 shared backend work is implemented locally: configurable database
+S4-08/S4-09 shared backend work includes configurable database
 submission quotas, guarded pickup/inspection, condition and loss resolutions,
 chemical accounting, rationing, and matching write adapters. These migrations
-have not been deployed by this change. See [implementation, deployment order and
-feature-owner handoff](docs/s4-08-09-implementation.md) before running the new
-server against hosted Supabase. Frontend lifecycle pages and queue/detail reads
+were deployed on 2026-12-03, with hosted SQL regressions and permission checks
+passing. See [implementation, deployment order and
+feature-owner handoff](docs/s4-08-09-implementation.md). Frontend lifecycle pages and queue/detail reads
 remain with their feature cards.
 
 Backend contributions follow the [module structure](docs/backend-structure.md)
