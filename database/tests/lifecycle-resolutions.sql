@@ -231,6 +231,21 @@ begin
     reset role;
     select * into usage from public.chemical_usage_records where request_id=booking.id;
     if saved->>'bookingStatus' <> 'closed' then raise exception 'Settled booking did not close'; end if;
+    perform set_config('request.jwt.claim.sub',aide::text,true);
+    rejected := false;
+    set local role authenticated;
+    begin
+        perform public.correct_chemical_usage(booking.id,usage.id,gen_random_uuid(),usage.updated_at,8000,2000,'Unauthorized correction');
+    exception when others then
+        if sqlerrm <> 'LIFECYCLE_FORBIDDEN' then raise; end if;
+        rejected := true;
+    end;
+    reset role;
+    if not rejected or (select count(*) from public.chemical_usage_revisions where usage_id=usage.id) <> 1 then
+        raise exception 'Lab aide corrected chemical usage';
+    end if;
+
+    perform set_config('request.jwt.claim.sub',staff::text,true);
     set local role authenticated;
     perform public.correct_chemical_usage(booking.id,usage.id,gen_random_uuid(),usage.updated_at,8000,2000,'Corrected measurement');
     reset role;
