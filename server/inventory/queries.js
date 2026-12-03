@@ -4,7 +4,7 @@ const { parsePagination } = require('./validation');
 
 const inventoryColumns = [
     'id', 'code', 'name', 'name_lower', 'specification', 'type', 'category_id',
-    'unit', 'quantity_scale', 'total', 'available', 'reserved', 'checked_out',
+    'is_rationed', 'ration_limit', 'ration_note', 'unit', 'quantity_scale', 'total', 'available', 'reserved', 'checked_out',
     'unusable', 'status', 'low_stock_threshold', 'return_policy', 'location', 'tags', 'chemical', 'is_active', 'created_at', 'updated_at',
     'category:categories!items_category_id_type_fkey!inner(name,is_active)',
 ].join(',');
@@ -41,6 +41,9 @@ function toInventoryItem(row) {
         status: row.status,
         lowStockThreshold: row.low_stock_threshold,
         returnPolicy: row.return_policy,
+        isRationed: row.is_rationed ?? false,
+        rationLimit: row.ration_limit ?? null,
+        rationNote: row.ration_note ?? '',
         location: row.location,
         tags: row.tags,
         chemical: row.chemical,

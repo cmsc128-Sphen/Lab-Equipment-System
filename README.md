@@ -172,6 +172,14 @@ inspection stock reconciliation remain unfinished.
 
 ## Checks
 
+S4-08/S4-09 shared backend work is implemented locally: configurable database
+submission quotas, guarded pickup/inspection, condition and loss resolutions,
+chemical accounting, rationing, and matching write adapters. These migrations
+have not been deployed by this change. See [implementation, deployment order and
+feature-owner handoff](docs/s4-08-09-implementation.md) before running the new
+server against hosted Supabase. Frontend lifecycle pages and queue/detail reads
+remain with their feature cards.
+
 Backend contributions follow the [module structure](docs/backend-structure.md)
 and [mutation contracts](docs/mutation-contracts.md). Existing routes and RPCs
 keep their compatibility contracts when internal files are reorganized.

@@ -1,5 +1,15 @@
 # Pickup and return foundation (S4-09, first slice)
 
+For the selected follow-up implementation decisions, exact adapter contracts,
+ownership and acceptance gates, see [S4-09 team handoff](s4-09-team-handoff.md).
+This document describes the existing first-slice interfaces; the handoff clearly
+labels the new operations still to implement.
+
+The follow-up shared write adapters and database operations are now implemented
+locally on `feat/s4-09`; see [S4-08/S4-09 implementation status](s4-08-09-implementation.md).
+The first-slice description below is historical where it says inspection or
+HTTP mutations are unavailable. Feature UI/read integration remains separate.
+
 ## Implemented boundary
 
 The additive migration `20261201113722_pickup_return_foundation.sql` adds guarded
@@ -222,9 +232,10 @@ lifecycle request-version triggers were tested; they use distinct function names
 with the same monotonic timestamp behavior. No branches were merged to run those
 checks. Recheck the integrated branch when their actual PRs merge.
 
-The migration has not been applied to hosted Supabase. Tests use PGlite with Auth
-stubs and do not establish real multi-connection contention, hosted advisors,
-production data compatibility or inbox delivery. No issued balance is inferred
+The foundation migration was applied to the connected hosted project on
+2026-12-02. Its automated SQL tests use PGlite with Auth stubs and do not establish
+real multi-connection contention or inbox delivery. Deployment alone does not
+establish integrated feature acceptance. No issued balance is inferred
 for legacy manually Claimed bookings; reconcile those explicitly before allowing
 returns. Existing historical bookings and stock are not seeded or reset.
 
