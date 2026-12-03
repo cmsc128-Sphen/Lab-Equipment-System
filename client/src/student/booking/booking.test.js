@@ -265,6 +265,11 @@ test('every attempt carries a timeout signal and the same key is resent on retry
   assert.equal((await submit(payload)).reference, 'REQ-1')
   assert.ok(sent.every((options) => options.signal instanceof AbortSignal))
   assert.deepEqual(sent.map((options) => JSON.parse(options.body).submissionKey), ['draft-key', 'draft-key'])
+
+  // Transport attempts get distinct trace IDs while the database idempotency key stays fixed.
+  assert.match(sent[0].headers['X-Request-ID'], /^[0-9a-f-]{36}$/i)
+
+  assert.notEqual(sent[0].headers['X-Request-ID'], sent[1].headers['X-Request-ID'])
 })
 
 test('only booking rejections establish a definite outcome', () => {

@@ -11,7 +11,7 @@ export function validateRegistration(form) {
         errors.lastName = 'Enter your last name using 100 characters or fewer.'
     }
 
-    if (!form.idNumber.trim() || form.idNumber.trim().length > 50) {
+    if (!form.idNumber.trim() || form.idNumber.trim().length > 50 || /^~pending~/i.test(form.idNumber.trim())) {
         errors.idNumber = 'Enter your university ID number using 50 characters or fewer.'
     }
 
@@ -37,7 +37,7 @@ export async function registerAccount(form, redirectUrl, client = getSupabase())
         throw new Error(Object.values(errors)[0])
     }
 
-    // Profile identity comes from these fields; the database assigns the student role.
+    // Pending identity comes from these fields; only email verification may provision the student profile.
     const { error } = await client.auth.signUp({
         email: form.email.trim().toLowerCase(),
         password: form.password,

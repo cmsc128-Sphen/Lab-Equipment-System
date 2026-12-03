@@ -43,6 +43,11 @@ test('database migrations and workflow contracts pass on an isolated Postgres da
             .filter((file) => file.endsWith('.sql')).sort()
 
         for (const migration of migrations) {
+            if (migration === '20261202145849_verified_registration_claims.sql') {
+                // Exercise the real migration against old unverified profiles, including one with historical references.
+                await database.exec(await sql('database/fixtures/registration-legacy.sql'))
+            }
+
             await context.test(`migration ${migration}`, async () => {
                 await database.exec(await sql(`supabase/migrations/${migration}`))
             })
@@ -78,14 +83,14 @@ test('database migrations and workflow contracts pass on an isolated Postgres da
             })
         }
 
-        await context.test('public inventory and lifecycle RPCs remain invokers and anonymous execution stays revoked', async () => {
+        await context.test('public inventory, lifecycle and identity RPCs remain invokers and anonymous execution stays revoked', async () => {
             const result = await database.query(`
                 select p.proname,p.prosecdef,has_function_privilege('anon',p.oid,'execute') as anonymous
                 from pg_proc p join pg_namespace n on n.oid=p.pronamespace
-                where n.nspname='public' and p.proname in ('create_inventory_item','adjust_inventory_stock','checkout_booking','submit_return_request')
+                where n.nspname='public' and p.proname in ('create_inventory_item','adjust_inventory_stock','checkout_booking','submit_return_request','registration_recovery','complete_registration')
             `)
 
-            assert.equal(result.rows.length, 4)
+            assert.equal(result.rows.length, 6)
 
             for (const row of result.rows) {
                 assert.equal(row.prosecdef, false, row.proname)

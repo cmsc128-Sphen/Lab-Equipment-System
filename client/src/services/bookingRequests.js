@@ -20,18 +20,30 @@ export function createRequestSubmitter({ endpoint, method = 'POST', getAccessTok
       token = null
     }
     if (!token) throw failure(sessionExpired, 'SESSION_EXPIRED')
+    // A fresh transport ID links this attempt to proxy/server logs; the submission key stays unchanged.
+    const requestId = crypto.randomUUID()
+
+    // INFO before transport; only a random diagnostic ID is logged, never the booking payload.
+    console.log(`[INFO] booking.http_started requestId=${requestId} at=${new Date().toISOString()}`)
+
     let response
     try {
       response = await fetchImpl(typeof endpoint === 'function' ? endpoint(payload) : endpoint, {
         method,
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, 'X-Request-ID': requestId },
         body: JSON.stringify(payload),
         // A hung request would otherwise keep the form locked.
         signal: AbortSignal.timeout(timeoutMs),
       })
     } catch {
+      // WARN for a lost transport response; a retry must use the same saved submission.
+      console.warn(`[WARN] booking.http_failed requestId=${requestId} code=NETWORK nextAction=check_same_submission`)
+
       throw failure(unreachable, 'NETWORK')
     }
+    // INFO records HTTP receipt only; JSON and the page still validate the saved result.
+    console.log(`[INFO] booking.http_response requestId=${requestId} status=${response.status}`)
+
     if (response.status === 401) throw failure(sessionExpired, 'SESSION_EXPIRED')
     if (!response.ok) {
       const data = await response.json().catch(() => null)
