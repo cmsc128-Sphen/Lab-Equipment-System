@@ -126,6 +126,7 @@ begin
     for check_case in select * from (values
         ('LIFECYCLE_STALE', original_version - interval '1 second', pickup_lines),
         ('LIFECYCLE_INVALID', original_version, pickup_lines || pickup_lines),
+        ('LIFECYCLE_INVALID', original_version, pickup_lines), -- A reduced handover needs notes in the guarded RPC too.
         ('LIFECYCLE_QUANTITY', original_version, jsonb_build_array(
             jsonb_build_object('requestItemId', equipment_line, 'quantity', 300),
             jsonb_build_object('requestItemId', chemical_line, 'quantity', 25001))),

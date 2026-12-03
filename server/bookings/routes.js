@@ -4,12 +4,16 @@ const { createAuthenticationMiddleware, requireRoles } = require('../auth');
 
 const { listStudentBookings, getStudentSummary, listStudentHistory, getStudentBooking, listStaffBookings, getStaffBooking } = require('./queries');
 
-const { submitBooking, reviseBooking, reviewBooking, pickupBooking, cancelOwnBooking, cancelStaffBooking } = require('./commands');
+const { pickupBooking, submitReturn, inspectReturn, flagMissing, resolveLoss, recordChemicalUsage, correctChemicalUsage } = require('./lifecycle');
+
+const { submitBooking, reviseBooking, reviewBooking, cancelOwnBooking, cancelStaffBooking } = require('./commands');
 
 function createBookingsRouter(authenticate = createAuthenticationMiddleware()) {
     const router = express.Router();
 
     router.use('/admin/bookings', authenticate, requireRoles('admin', 'lab_aid'));
+
+    router.use('/admin/returns', authenticate, requireRoles('admin', 'lab_aid'));
 
     router.use('/bookings', authenticate, requireRoles('student'));
 
@@ -31,11 +35,23 @@ function createBookingsRouter(authenticate = createAuthenticationMiddleware()) {
 
     router.post('/admin/bookings/:id/decision', reviewBooking);
 
-    router.post('/admin/bookings/:id/pickup', pickupBooking);
-
     router.post('/bookings/:id/cancel', cancelOwnBooking);
 
     router.post('/admin/bookings/:id/cancel', cancelStaffBooking);
+
+    router.post('/admin/bookings/:id/pickup', pickupBooking);
+
+    router.post('/bookings/:id/returns', submitReturn);
+
+    router.post('/admin/returns/:id/inspection', inspectReturn);
+
+    router.post('/admin/bookings/:id/missing', flagMissing);
+
+    router.post('/admin/bookings/:id/loss', requireRoles('admin'), resolveLoss);
+
+    router.post('/admin/bookings/:id/chemical-usage', recordChemicalUsage);
+
+    router.post('/admin/bookings/:id/chemical-usage/:usageId/corrections', requireRoles('admin'), correctChemicalUsage);
 
     return router;
 }

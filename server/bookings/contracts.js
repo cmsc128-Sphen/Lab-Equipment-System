@@ -1,4 +1,5 @@
 const decisionErrors = {
+    RATION_LIMIT_EXCEEDED: [409, 'An item exceeds its current per-request limit. Refresh inventory and review the quantity.'],
     BOOKING_FORBIDDEN: [403, 'Your account cannot review bookings.'],
     BOOKING_NOT_FOUND: [404, 'This booking no longer exists.'],
     BOOKING_CONFLICT: [409, 'This booking has changed. Refresh bookings before reviewing it again.'],
@@ -9,6 +10,7 @@ const decisionErrors = {
 };
 
 const submissionErrors = {
+    RATION_LIMIT_EXCEEDED: [409, 'An item exceeds its current per-request limit. Refresh inventory and review the quantity.'],
     BOOKING_FORBIDDEN: [403, 'Only active student accounts can submit booking requests.'],
     BOOKING_INVALID: [400, 'The request could not be read. Reload the page and try again.'],
     BOOKING_DETAILS_INVALID: [400, 'Enter a subject and purpose.'],
@@ -20,6 +22,7 @@ const submissionErrors = {
 };
 
 const revisionErrors = {
+    RATION_LIMIT_EXCEEDED: [409, 'An item exceeds its current per-request limit. Refresh inventory and review the quantity.'],
     BOOKING_FORBIDDEN: [403, 'Only active student accounts can change booking requests.'],
     BOOKING_INVALID: [400, 'The changes could not be read. Reload the page and try again.'],
     BOOKING_DETAILS_INVALID: submissionErrors.BOOKING_DETAILS_INVALID,
@@ -44,20 +47,10 @@ const cancellationErrors = {
     BOOKING_STOCK_INCONSISTENT: [409, "Stock records for this booking don't match. Nothing was released. Ask an admin to check the item balances."],
 };
 
-const lifecycleErrors = {
-    LIFECYCLE_FORBIDDEN: [403, 'Your account cannot perform this lifecycle operation.'],
-    LIFECYCLE_NOT_FOUND: [404, 'The booking or return could not be found.'],
-    LIFECYCLE_INVALID: [400, 'Check the operation fields and item quantities.'],
-    LIFECYCLE_QUANTITY: [409, 'An issued quantity exceeds the allocation or uses invalid precision. Refresh and review it.'],
-    LIFECYCLE_STALE: [409, 'This booking changed after you opened it. Refresh and review the pickup again.'],
-    LIFECYCLE_STATE: [409, 'This booking is no longer ready for pickup.'],
-    LIFECYCLE_OPERATION_CONFLICT: [409, 'This operation key is already used for different pickup details. Reconcile the saved operation; do not change it silently.'],
-};
-
 const submissionStatuses = {
     pending: 'Pending', approved: 'Approved', ready: 'Ready for pickup', denied: 'Disapproved',
     cancelled: 'Cancelled', claimed: 'Claimed', return_pending: 'Return pending', closed: 'Closed',
 };
 
 
-module.exports = { decisionErrors, submissionErrors, revisionErrors, cancellationErrors, lifecycleErrors, submissionStatuses };
+module.exports = { decisionErrors, submissionErrors, revisionErrors, cancellationErrors, submissionStatuses };

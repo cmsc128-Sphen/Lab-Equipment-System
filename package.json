@@ -11,7 +11,8 @@
     "test:browser": "playwright test",
     "lint": "npm --prefix client run lint",
     "build": "npm --prefix client run build",
-    "check": "npm test && npm run lint && npm run build && npm run test:browser"
+    "check": "npm test && npm run lint && npm run build && npm run test:browser",
+    "test:concurrency": "node scripts/test-concurrency.mjs"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.6.1",

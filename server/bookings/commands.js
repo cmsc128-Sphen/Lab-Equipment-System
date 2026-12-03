@@ -2,9 +2,11 @@ const { uuidPattern, validTimestamp } = require('../contracts/validation');
 
 const { mutationContracts } = require('../contracts/mutations');
 
-const { validSubmission, validRevision, validDecision, validPickup, validCancellation } = require('./validation');
+const { sendSubmissionLimit } = require('../contracts/submissionLimits');
 
-const { decisionErrors, submissionErrors, revisionErrors, cancellationErrors, lifecycleErrors, submissionStatuses } = require('./contracts');
+const { validSubmission, validRevision, validDecision, validCancellation } = require('./validation');
+
+const { decisionErrors, submissionErrors, revisionErrors, cancellationErrors, submissionStatuses } = require('./contracts');
 
 async function submitBooking(request, response) {
     if (!validSubmission(request.body)) {
@@ -27,6 +29,8 @@ async function submitBooking(request, response) {
         }).abortSignal(AbortSignal.timeout(15000));
 
         if (error) {
+            if (sendSubmissionLimit(response, error)) return;
+
             const known = submissionErrors[error.message];
 
             if (!known) throw new Error('Submission unavailable');
@@ -152,56 +156,6 @@ async function reviewBooking(request, response) {
     }
 }
 
-async function pickupBooking(request, response) {
-    const { id } = request.params
-
-    if (!validPickup(id, request.body)) {
-        return response.status(400).json({ error: { code: 'LIFECYCLE_INVALID', message: lifecycleErrors.LIFECYCLE_INVALID[1] } })
-    }
-
-    const { operationId, expectedUpdatedAt, items, notes = '' } = request.body
-
-    try {
-        const { data, error } = await request.auth.supabase.rpc(mutationContracts.checkoutBooking.rpc, {
-            p_request_id: id,
-            p_operation_id: operationId,
-            p_expected_updated_at: expectedUpdatedAt,
-            p_items: items.map(({ requestItemId, quantity }) => ({ requestItemId, quantity })),
-            p_notes: notes,
-        }).abortSignal(AbortSignal.timeout(15000))
-
-        if (error) {
-            const known = lifecycleErrors[error.message]
-            if (!known) throw new Error('Pickup unavailable')
-            return response.status(known[0]).json({ error: { code: error.message, message: known[1] } })
-        }
-
-        if (!data || typeof data.requestId !== 'string' || data.requestId.toLowerCase() !== id.toLowerCase()
-            || typeof data.reference !== 'string' || typeof data.status !== 'string'
-            || !Object.hasOwn(submissionStatuses, data.status)
-            || typeof data.operationId !== 'string' || data.operationId !== operationId
-            || !validTimestamp(data.updatedAt) || typeof data.replayed !== 'boolean') {
-            throw new Error('Unexpected pickup result')
-        }
-
-        return response.status(200).json({
-            ok: true,
-            result: {
-                requestId: data.requestId,
-                reference: data.reference,
-                status: submissionStatuses[data.status],
-                operationId: data.operationId,
-                updatedAt: data.updatedAt,
-                replayed: data.replayed,
-            },
-        })
-    } catch {
-        return response.status(503).json({
-            error: { code: 'PICKUP_UNCERTAIN', message: 'Unable to confirm pickup was saved. Retry with the original operation and payload; it will not issue stock twice.' },
-        })
-    }
-}
-
 async function cancelBooking(request, response, { staff }) {
     const { id } = request.params;
 
@@ -260,4 +214,4 @@ function cancelStaffBooking(request, response) {
     return cancelBooking(request, response, { staff: true });
 }
 
-module.exports = { submitBooking, reviseBooking, reviewBooking, pickupBooking, cancelOwnBooking, cancelStaffBooking };
+module.exports = { submitBooking, reviseBooking, reviewBooking, cancelOwnBooking, cancelStaffBooking };
