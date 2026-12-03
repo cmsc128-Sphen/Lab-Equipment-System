@@ -57,3 +57,13 @@ page scenarios with mocked Auth/API responses. No live emails, passwords,
 accounts, or hosted stock were changed by this review. SMTP acceptance/inbox
 delivery, real email-link callbacks, deployment configuration and concurrent
 transactions require separate integration checks.
+
+
+## S4-01 implementation follow-up
+
+The verified-registration migration and login recovery flow now address the
+historical early-ID-claim finding. See [registration-recovery.md](registration-recovery.md)
+for behavior, legacy migration handling and deployed acceptance. The migration was applied on 2026-12-02 with preservation checks and rolled-back
+hosted SQL provisioning/recovery checks. Real Auth confirmation, inbox receipt
+and concurrent-session acceptance remain pending; the earlier review table is
+historical evidence.

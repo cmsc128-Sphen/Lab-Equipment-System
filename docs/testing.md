@@ -21,14 +21,16 @@ installs Playwright Chromium; no developer-specific runtime paths are needed.
 | --- | --- |
 | `npm test` | Client helper/service tests, Express API tests, and isolated database contracts |
 | `npm run test:client` | Discovers every `client/src/**/*.test.js` file; also available as `npm test` inside `client/` |
-| `npm run test:server` | Existing backend tests, including permissions, booking decisions, stock and mocked email delivery |
+| `npm run test:server` | Backend permissions, booking decisions, stock, mocked email delivery, and local HTTP/Vite proxy recovery |
 | `npm run test:db` | Creates an in-memory Postgres database, applies the foundation and every migration, and discovers and runs the SQL contract files |
 | `npm run test:concurrency` | Uses disposable Docker PostgreSQL 17 and separate sessions for quota, replay, inspection, condition and pickup/cancellation races |
 | `npm run test:browser` | Runs React pages and routing in a real browser with controlled Auth/API responses |
 | `npm run check` | Runs all tests, frontend lint, production build, and browser checks; stops at the first failed stage |
 
 These checks do not need `.env` files, a Supabase project, an SMTP password, Docker,
-or a live backend. Do not configure real credentials for CI. Browser traffic to
+or a hosted backend. The proxy regression starts its own local upstream and Vite
+listeners and requires the client dependencies installed above. Do not configure
+real credentials for CI. Browser traffic to
 external hosts is blocked, and the test server has no API proxy. Database fixtures
 exist only in the disposable in-memory database. Email tests use mocked transports.
 
@@ -44,7 +46,8 @@ runs it after the ordinary checks. See [S4-08/S4-09 verification](s4-08-09-imple
 - Invalid reset callbacks, refresh, and visible sign-out retry failures.
 - Item creation while categories load, hundredth scaling, and saved thresholds.
 - Staff sorting preserves allocation edits and does not bypass conflict recovery.
-- Booking response loss, same-tab reload, and confirmation after staff already reviewed it.
+- Booking response loss, reload, reviewed-status confirmation, and expired-session
+  sign-in recovery with visible failure feedback.
 - Stock response loss, reload, persistent operation IDs, and clearing a confirmed draft.
 - Receipt links through login, approval versus readiness, expired sessions, and account changes.
 

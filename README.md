@@ -15,7 +15,7 @@
 
 The current build connects verified account access, password recovery, student inventory and booking submission, My requests and receipts, staff booking decisions and pickup readiness, inventory creation, and guarded stock adjustments to Supabase. Gmail notifications use a durable outbox and duty-based staff assignment.
 
-Student and staff routes are protected through stored roles, API checks and database rules. Public registration creates student accounts only. Stock adjustments preserve operation IDs through retries; item creation and initial-stock audit records are saved atomically. Inventory responses include saved low-stock thresholds and return policies.
+Student and staff routes are protected through stored roles, API checks and database rules. Public registration provisions student profiles after email verification; verified ID conflicts use the [registration recovery flow](docs/registration-recovery.md). Stock adjustments preserve operation IDs through retries; item creation and initial-stock audit records are saved atomically. Inventory responses include saved low-stock thresholds and return policies.
 
 Staff Returns and Records are placeholders. Cancellation and expiry release reserved stock, with manual staff expiry after the pickup date. Checkout, full return processing and other lifecycle work remain unfinished. Images and the availability calendar remain deferred. The current review and open findings are in [docs/main2-review.md](docs/main2-review.md).
 
@@ -27,9 +27,9 @@ These findings describe the current checkout. An addressed code path still needs
 
 | ID | Priority / status | Issue and required work |
 | --- | --- | --- |
-| REG-01 | High — open | An unverified signup creates a profile and claims its unique university ID before email verification. Another student's ID can therefore be blocked by an abandoned or malicious signup. Provision the final identity after verification, handle competing claims atomically and define recovery for abandoned registrations. See the [registration trigger](supabase/migrations/20261120121927_up_email_registration.sql). |
+| REG-01 | Migration applied — live Auth acceptance pending | Final university IDs are now claimed after verification. Private pending identities and verified own-account recovery prevent abandoned signups from holding an ID; legacy profile references and activation are preserved. The migration was applied on 2026-12-02; hosted SQL checks passed. Real Auth confirmation and inbox acceptance remain in the [S4-01 acceptance steps](docs/registration-recovery.md). |
 | BOOK-01 | High — open | The cart survives in local storage, but the form and submission key are in session storage. A successful submission with a lost response can be submitted again under a new key after the tab closes. Persist the account-specific draft, form and key together until the outcome is confirmed, reconciled or explicitly discarded. Define logout handling without exposing one account's draft to another. See [draft persistence](client/src/student/booking/StudentBookingRoute.jsx) and [cart storage](client/src/student/inventoryCart.js). |
-| BOOK-02 | Addressed — mocked browser regression passes | A lost submission response followed by an Approved replay confirms the existing request with the same key. The browser suite covers same-tab reload; cross-tab-close persistence remains BOOK-01. |
+| BOOK-02 / S4-05 | Recovery covered; original reset cause open | Deliberate same-key retries confirm the original reference and actual reviewed status. Local HTTP/Vite failure injection covers connection reset and backend downtime; browser checks cover reopening, malformed responses and expired-session feedback. Correlated diagnostics and investigation limits are in [booking submission recovery](docs/booking-submit-reset.md). |
 | BOOK-03 | Medium — open | Draft reconciliation runs only when `inventory.length` is positive. A successful refresh returning no items leaves stale selections and stock-refresh feedback behind. Track whether inventory has loaded separately from whether it contains items, then reconcile successful empty results too. See [inventory refresh](client/src/student/booking/BookingPage.jsx). |
 | QUEUE-01 | Addressed — API and browser regressions pass | Staff queue filtering, search, date sorting and pagination run through bounded server pages. Details load separately. Sorting preserves unsaved edits and cannot bypass required conflict refreshes. |
 | BOOK-04 | Medium — open | The form calculates today using the device timezone, while the database uses Asia/Manila. Around midnight, their date validation can disagree. Use Asia/Manila consistently and test devices in other timezones. See [client date validation](client/src/student/booking/booking.js). |
@@ -86,7 +86,7 @@ Stock adjustments, new-item creation, booking notification emails and browser/CI
 
 ## Run the frontend
 
-From `client/`, install dependencies and copy `.env.example` to `.env`. Configure `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` for login. Inventory and booking always use database reads; the old `USE_MOCK_DATA` flag does not override them.
+From `client/`, install dependencies and copy `.env.example` to `.env`. Configure `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` for login. Student and staff inventory and booking use the authenticated backend. Mock inventory switches and fake inventory saves have been removed.
 
 ```bash
 npm install
@@ -148,7 +148,7 @@ Sign in with an active, verified student account and open `/student/booking`. Th
 - Pending requests do not reserve stock. Staff approval rechecks and reserves allocated stock through the connected database function.
 - Repeating a submission key returns the request already saved with that key (HTTP 200) instead of saving a second one. A new save returns 201 with `{ id, reference, status: 'Pending', createdAt }`.
 
-[database/student-bookings.sql](database/student-bookings.sql) is additive and is already applied to the connected project. When initializing another project, apply it after the baseline and `admin-bookings.sql`, in the Supabase SQL editor. [database/tests/student-bookings.sql](database/tests/student-bookings.sql) checks permissions, each rejection, no partial saves, the saved header and lines, unchanged stock and key replay. It rolls back all changes and expects the `MOCK-STUDENT-001` and `MOCK-ADMIN-001` fixtures plus at least one active item in stock.
+[database/student-bookings.sql](database/student-bookings.sql) is additive and is already applied to the connected project. When initializing another project, apply it after the baseline and `admin-bookings.sql`, in the Supabase SQL editor. [database/tests/student-bookings.sql](database/tests/student-bookings.sql) checks permissions, each rejection, no partial saves, the saved header and lines, unchanged stock and key replay. It rolls back all changes and expects the `MOCK-STUDENT-001` and `MOCK-ADMIN-001` fixtures plus at least one active item in stock. Run fixture-dependent SQL checks only against the isolated test database; those accounts and stocked fixtures have been removed from hosted Supabase.
 
 ## Database foundation
 
@@ -197,3 +197,27 @@ npm run check
 The unified command runs client and server tests, isolated database contracts, lint, a production build, and browser regressions. No real credentials or hosted database are needed. Focused commands, coverage, failure diagnostics, and instructions for adding tests are in [docs/testing.md](docs/testing.md).
 
 The GitHub workflow runs the same checks for pull requests and pushes to `main` and `main2`. It has not run remotely until these changes are committed and pushed.
+
+
+## Hosted catalog cleanup (2026-12-02)
+
+Five pending migrations were applied in dependency order: pickup/returns,
+pending booking edits, cancellation, cancellation notification suppression, and
+verified registration claims. Hosted migration versions match the repository.
+See [registration recovery](docs/registration-recovery.md) for verification limits.
+
+The one-time hosted cleanup removed 13 mock/test inventory entries, six demo
+categories, 12 test bookings using those items, and their stock/outbox history.
+Five explicitly marked mock Auth accounts and profiles were removed. Four real
+Auth accounts were preserved, including one unverified account without a profile;
+the three real application profiles were unchanged. Existing request numbering
+was preserved. Append-only database guards remain enabled.
+
+The catalog now contains five reusable equipment entries in Glassware: Beaker,
+250 mL; Test tube; Burette, 50 mL; Erlenmeyer flask, 250 mL; and Graduated cylinder,
+100 mL. Every stock bucket starts at zero. Enter confirmed physical counts using
+staff stock adjustments before trying to book them. No location was invented.
+
+The application has no inventory mock switch or fake inventory mutation branch.
+Isolated test fixtures and the standalone booking preview remain separate from
+live application routes; do not load fixtures into the hosted project.
