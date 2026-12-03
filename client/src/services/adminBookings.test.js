@@ -150,6 +150,33 @@ test('staff booking mapping includes cancellation details when saved', () => {
     }).cancellation, { kind: 'cancelled', reason: '', at: row.updated_at, byOwner: true })
 })
 
+test('staff pickup posts exact hundredths, original version and a stable operation key', async () => {
+    const booking = toAdminBooking({
+        ...bookingRow(),
+        status: 'ready',
+        lines: [{ ...bookingRow().lines[0], qty_approved: 15050 }],
+    })
+
+    let payload
+    const client = createAdminBookingClient({
+        getAccessToken: async () => 'session',
+        fetchImpl: async (url, options) => {
+            payload = JSON.parse(options.body)
+            assert.equal(url, `/api/admin/bookings/${booking.id}/pickup`)
+            return json({ ok: true, result: { requestId: booking.id, reference: booking.requestNumber, status: 'Claimed', operationId: payload.operationId, updatedAt: '2026-11-20T10:00:01Z', replayed: false } })
+        },
+    })
+
+    const result = await client.pickup(booking, { [booking.items[0].id]: 125.5 }, 'Verified partial handover', '11111111-1111-4111-8111-111111111111')
+
+    assert.equal(result.replayed, false)
+    assert.deepEqual(payload.items, [{ requestItemId: booking.items[0].id, quantity: 12550 }])
+    assert.equal(payload.expectedUpdatedAt, booking.updatedAt)
+    assert.equal(payload.notes, 'Verified partial handover')
+
+    await assert.rejects(client.pickup(booking, { [booking.items[0].id]: 200 }, 'Too much'), /less than the allocation/)
+})
+
 test('staff cancellation posts the action, loaded version and reason with the current token', async () => {
     const booking = toAdminBooking(bookingRow())
 

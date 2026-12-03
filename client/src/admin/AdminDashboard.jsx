@@ -60,6 +60,7 @@ function BookingReview({ linkedRequestId }) {
   const [notice, setNotice] = useState('')
 
   const [cancellationDraft, setCancellationDraft] = useState(null)
+  const [pickupDraft, setPickupDraft] = useState(null)
 
   const cancellationNotice = useRef(null)
 
@@ -101,6 +102,10 @@ function BookingReview({ linkedRequestId }) {
   const decisionBlocked = saving || loading || detailLoading || Boolean(detailError) || needsRefresh || !currentDetail?.booking
 
   const canCancel = ['Approved', 'Ready for pickup'].includes(selectedBooking?.status)
+  const pickupDraftActive = Boolean(selectedBooking && pickupDraft?.id === selectedBooking.id)
+  const pickupQuantities = pickupDraftActive ? pickupDraft.quantities : {}
+  const pickupReduced = selectedBooking?.status === 'Ready for pickup' && selectedBooking.items.some((item) =>
+    (pickupQuantities[item.id] ?? item.allocated) < item.allocated)
   const canExpire = canCancel && manilaToday() > selectedBooking.pickupAt
   const cancellationReason = cancellationDraft && cancellationDraft.id === selectedBooking?.id ? cancellationDraft.reason : ''
   const cancellation = currentDetail?.booking?.cancellation
@@ -160,6 +165,16 @@ function BookingReview({ linkedRequestId }) {
         if (controller.signal.aborted) return
 
         setDetailResult({ key: detailKey, booking: detail, error: '' })
+
+        if (detail.status === 'Ready for pickup') {
+          setPickupDraft((draft) => draft?.id === detail.id ? draft : {
+            id: detail.id,
+            quantities: Object.fromEntries(detail.items.map((item) => [item.id, item.allocated])),
+            notes: '',
+          })
+        } else {
+          setPickupDraft((draft) => draft?.id === detail.id ? null : draft)
+        }
 
         setNeedsRefresh(false)
       })
@@ -224,6 +239,24 @@ function BookingReview({ linkedRequestId }) {
         index === itemIndex ? { ...row, allocated: quantity } : row,
       ),
     }))
+  }
+
+  async function confirmPickup() {
+    if (decisionBlocked || !selectedBooking || selectedBooking.status !== 'Ready for pickup' || !pickupDraftActive) return
+
+    setSaving(true)
+    setNotice('')
+
+    try {
+      const result = await bookingClient.pickup(selectedBooking, pickupQuantities, pickupDraft.notes)
+      setNotice(`${selectedBooking.requestNumber}: pickup saved as ${result.status}.`)
+      refreshBookings()
+    } catch (error) {
+      setNotice(error.message)
+      setNeedsRefresh(true)
+    } finally {
+      setSaving(false)
+    }
   }
 
   async function saveDecision(action) {
@@ -492,7 +525,8 @@ function BookingReview({ linkedRequestId }) {
                         <th>Category</th>
                         <th>Requested qty.</th>
                         <th>Available stock</th>
-                        <th>Approve / allocate qty.</th>
+                        <th>{selectedBooking.status === 'Ready for pickup' ? 'Approved qty.' : 'Approve / allocate qty.'}</th>
+                        {selectedBooking.status === 'Ready for pickup' && <th>Actual issued qty.</th>}
                         <th>Availability</th>
                       </tr>
                     </thead>
@@ -524,6 +558,34 @@ function BookingReview({ linkedRequestId }) {
                                 <span>{item.unit}</span>
                               </label>
                             </td>
+                            {selectedBooking.status === 'Ready for pickup' && (
+                              <td>
+                                <label className="allocation-cell">
+                                  <span className="visually-hidden">{`Actual issued quantity of ${item.name}`}</span>
+                                  <input
+                                    aria-label={`Actual issued quantity of ${item.name}`}
+                                    disabled={saving}
+                                    max={item.allocated}
+                                    step={item.unit === 'pcs' ? 1 : 0.01}
+                                    min="0"
+                                    onChange={(event) => {
+                                      const raw = Math.max(0, Number(event.target.value) || 0)
+                                      const quantity = Math.min(item.allocated, item.unit === 'pcs'
+                                        ? Math.floor(raw)
+                                        : Math.round(raw * 100) / 100)
+                                      setPickupDraft((draft) => draft?.id === selectedBooking.id ? {
+                                        ...draft,
+                                        quantities: { ...draft.quantities, [item.id]: quantity },
+                                      } : draft)
+                                      setNotice('')
+                                    }}
+                                    type="number"
+                                    value={pickupQuantities[item.id] ?? item.allocated}
+                                  />
+                                  <span>{item.unit}</span>
+                                </label>
+                              </td>
+                            )}
                             <td>
                               {selectedBooking.status !== 'Pending' ? (
                                 <span className={`availability ${item.allocated > 0 ? 'available' : 'unavailable'}`}>
@@ -557,6 +619,22 @@ function BookingReview({ linkedRequestId }) {
                     value={selectedBooking.status === 'Disapproved' ? selectedBooking.denialReason : selectedBooking.staffNotes}
                   />
                 </label>
+                {selectedBooking.status === 'Ready for pickup' && (
+                  <label>
+                    <span>{pickupReduced ? 'Pickup reduction reason (required)' : 'Pickup confirmation notes (optional)'}</span>
+                    <textarea
+                      disabled={saving}
+                      onChange={(event) => {
+                        setPickupDraft((draft) => draft?.id === selectedBooking.id ? { ...draft, notes: event.target.value } : draft)
+                        setNotice('')
+                      }}
+                      placeholder="Record any reduced handover or physical confirmation..."
+                      rows="2"
+                      maxLength={2000}
+                      value={pickupDraftActive ? pickupDraft.notes : ''}
+                    />
+                  </label>
+                )}
                 {canCancel && (
                   <div>
                     <label htmlFor="booking-cancellation-reason"><span>Cancellation reason (required)</span></label>
@@ -582,7 +660,16 @@ function BookingReview({ linkedRequestId }) {
               <footer className={canCancel ? 'review-footer booking-cancellation-footer' : 'review-footer'}>
                 <div className="next-step">
                   <div>
-                    <button className="prepare-button" disabled={selectedBooking.status !== 'Approved' || decisionBlocked} onClick={() => saveDecision('ready')} type="button"><span aria-hidden="true">⬡</span> Mark ready for pickup</button>
+                    {selectedBooking.status === 'Ready for pickup' ? (
+                      <button
+                        className="prepare-button"
+                        disabled={saving || decisionBlocked || !pickupDraftActive || (pickupReduced && !pickupDraft.notes.trim())}
+                        onClick={confirmPickup}
+                        type="button"
+                      ><span aria-hidden="true">✓</span> Confirm physical pickup</button>
+                    ) : (
+                      <button className="prepare-button" disabled={selectedBooking.status !== 'Approved' || decisionBlocked} onClick={() => saveDecision('ready')} type="button"><span aria-hidden="true">⬡</span> Mark ready for pickup</button>
+                    )}
                   </div>
                 </div>
                 <div className="decision-actions">

@@ -176,6 +176,44 @@ export function createAdminBookingClient({ getAccessToken, fetchImpl = fetch }) 
             return toAdminBooking(result.booking)
         },
 
+        async pickup(booking, issuedQuantities, notes, operationId = crypto.randomUUID()) {
+            const items = booking.items.map((item) => {
+                const scaled = issuedQuantities[item.id] * 100
+                const rounded = Math.round(scaled)
+
+                if (!Number.isSafeInteger(rounded) || rounded < 0
+                    || (item.unit === 'pcs' && rounded % 100 !== 0)
+                    || rounded > Math.round(item.allocated * 100)) {
+                    throw new Error('Issued quantities must be zero or less than the allocation, using whole quantities for pieces.')
+                }
+
+                return { requestItemId: item.id, quantity: rounded }
+            })
+
+            if (!items.some((item) => item.quantity > 0)) {
+                throw new Error('Confirm at least one issued item. Use cancellation for an all-zero handover.')
+            }
+
+            const reduced = items.some((item, index) => item.quantity < Math.round(booking.items[index].allocated * 100))
+
+            if (reduced && !notes.trim()) {
+                throw new Error('Enter notes when any approved quantity is reduced during pickup.')
+            }
+
+            const result = await request(`/${booking.id}/pickup`, {
+                method: 'POST',
+                body: JSON.stringify({ operationId, expectedUpdatedAt: booking.updatedAt, items, notes: notes.trim() }),
+            })
+
+            if (!result?.ok || result.result?.requestId !== booking.id
+                || typeof result.result?.updatedAt !== 'string'
+                || typeof result.result?.replayed !== 'boolean') {
+                throw new Error('The pickup result could not be confirmed. Refresh the booking before retrying.')
+            }
+
+            return result.result
+        },
+
         async decide(booking, action) {
             const allocations = booking.items.map((item) => {
                 const scaled = item.allocated * 100

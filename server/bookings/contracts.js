@@ -44,10 +44,20 @@ const cancellationErrors = {
     BOOKING_STOCK_INCONSISTENT: [409, "Stock records for this booking don't match. Nothing was released. Ask an admin to check the item balances."],
 };
 
+const lifecycleErrors = {
+    LIFECYCLE_FORBIDDEN: [403, 'Your account cannot perform this lifecycle operation.'],
+    LIFECYCLE_NOT_FOUND: [404, 'The booking or return could not be found.'],
+    LIFECYCLE_INVALID: [400, 'Check the operation fields and item quantities.'],
+    LIFECYCLE_QUANTITY: [409, 'An issued quantity exceeds the allocation or uses invalid precision. Refresh and review it.'],
+    LIFECYCLE_STALE: [409, 'This booking changed after you opened it. Refresh and review the pickup again.'],
+    LIFECYCLE_STATE: [409, 'This booking is no longer ready for pickup.'],
+    LIFECYCLE_OPERATION_CONFLICT: [409, 'This operation key is already used for different pickup details. Reconcile the saved operation; do not change it silently.'],
+};
+
 const submissionStatuses = {
     pending: 'Pending', approved: 'Approved', ready: 'Ready for pickup', denied: 'Disapproved',
     cancelled: 'Cancelled', claimed: 'Claimed', return_pending: 'Return pending', closed: 'Closed',
 };
 
 
-module.exports = { decisionErrors, submissionErrors, revisionErrors, cancellationErrors, submissionStatuses };
+module.exports = { decisionErrors, submissionErrors, revisionErrors, cancellationErrors, lifecycleErrors, submissionStatuses };
