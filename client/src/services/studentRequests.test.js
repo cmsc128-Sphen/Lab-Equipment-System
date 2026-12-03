@@ -20,6 +20,37 @@ function clientWith(fetchImpl) {
   return createStudentRequestClient({ getAccessToken: async () => 'session-token', fetchImpl })
 }
 
+test('request activity uses the grouped endpoint and retains item quantities and lifecycle balances', async () => {
+  let called
+
+  const saved = {
+    ...requestRow, status: 'claimed', updated_at: '2026-12-03T00:00:00.123456Z',
+    items: [{ id: 'line', item_name: 'Beaker', item_type: 'equipment', unit: 'pcs', quantity_scale: 100, qty_requested: 300, qty_approved: 300 }],
+    activity: {
+      fulfillments: [{ request_item_id: 'line', is_returnable: true, qty_issued: 300, qty_returned_good: 100, qty_returned_damaged: 100, qty_loss_resolved: 0, qty_outstanding: 100 }],
+      chemicalUsages: [], inspections: [], latestInspectionAt: null, latestReturnAt: null, historyTruncated: false,
+    },
+  }
+
+  const client = clientWith(async (url) => {
+    called = url
+
+    return Response.json({ requests: [saved], total: 1, page: 1, limit: 4 })
+  })
+
+  const result = await client.loadActivityPage({ search: 'Beaker', dateRange: 'all' })
+
+  assert.match(called, /^\/api\/bookings\/activity\?/)
+  assert.equal(result.requests[0].items[0].requested, 3)
+  assert.equal(result.requests[0].items[0].type, 'equipment')
+  assert.equal(result.requests[0].activity.fulfillments[0].qty_outstanding, 100)
+
+  // A malformed saved balance must produce an error rather than a fabricated zero.
+  saved.activity.fulfillments[0].qty_outstanding = 200
+
+  await assert.rejects(client.loadActivityPage(), /invalid fulfillment balances/)
+})
+
 test('student request client loads own paged records with the current access token', async () => {
   let called
   const client = clientWith(async (url, options) => {

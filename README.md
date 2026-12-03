@@ -164,6 +164,14 @@ Sign in with an active, verified student account and open `/student/booking`. Th
 | stock_movements | Append-only inventory audit records |
 
 
+The current [staff-recorded return flow](docs/staff-recorded-returns.md) lets
+students physically hand equipment to staff, who select the borrowed booking,
+inspect good/damaged quantities, preview and save. No student return report is
+required. The staff handover migration is applied to hosted Supabase; old student
+return submission access is retired. Partial balances remain outstanding, and
+chemical usage/disposal is confirmed separately. Staff Returns/Records and
+student history changes are local work pending integrated review.
+
 The S4-09 [pickup/return foundation](docs/pickup-return-contracts.md) adds an
 additive migration for physical pickup, return reports, fulfillment balances and
 inspection structure. The foundation and follow-up S4-08/S4-09 migrations are

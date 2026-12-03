@@ -1,6 +1,9 @@
 -- Real SQL mutations and permissions in an isolated transaction. No fixtures survive.
 begin;
 
+-- Historical compatibility fixture only: production student return entry points are revoked.
+grant execute on function public.submit_return_request(uuid,uuid,timestamptz,jsonb,text), les_private.submit_return_request(uuid,uuid,timestamptz,jsonb,text) to authenticated;
+
 create function pg_temp.reject_lifecycle_delivery() returns trigger language plpgsql as $$
 begin
     if current_setting('les_test.reject_return_delivery', true) = 'yes' then

@@ -1,5 +1,8 @@
 -- Disposable fixtures: exercise guarded operations as authenticated users, then roll back.
 begin;
+
+-- Historical compatibility fixture only: production student return entry points are revoked.
+grant execute on function public.submit_return_request(uuid,uuid,timestamptz,jsonb,text), les_private.submit_return_request(uuid,uuid,timestamptz,jsonb,text) to authenticated;
 do $$
 declare
     student uuid := gen_random_uuid();

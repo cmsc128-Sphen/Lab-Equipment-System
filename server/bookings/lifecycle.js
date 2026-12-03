@@ -52,6 +52,21 @@ function inspectReturn(request, response) {
     });
 }
 
+function recordReturn(request, response) {
+    const body = request.body ?? {};
+
+    return executeLifecycle(request, response, {
+        contract: mutationContracts.recordReturn,
+        allowedFields: commonFields,
+        args: { p_request_id: request.params.id, p_operation_id: body.operationId, p_expected_updated_at: body.expectedUpdatedAt,
+            p_items: body.items, p_notes: body.notes ?? '' },
+        identities: { requestId: request.params.id },
+        validateResult: (data) => requestResult(data) && uuidPattern.test(data.returnId ?? '')
+            && uuidPattern.test(data.inspectionId ?? '') && data.status === 'inspected'
+            && typeof data.returnReference === 'string' && validTimestamp(data.returnUpdatedAt),
+    });
+}
+
 function flagMissing(request, response) {
     const body = request.body ?? {};
 
@@ -104,4 +119,4 @@ function correctChemicalUsage(request, response) {
     });
 }
 
-module.exports = { pickupBooking, submitReturn, inspectReturn, flagMissing, resolveLoss, recordChemicalUsage, correctChemicalUsage };
+module.exports = { pickupBooking, submitReturn, inspectReturn, recordReturn, flagMissing, resolveLoss, recordChemicalUsage, correctChemicalUsage };

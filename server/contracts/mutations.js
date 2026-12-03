@@ -30,6 +30,13 @@ const mutationContracts = Object.freeze({
         recovery: 'retry_same_payload',
         uncertainCode: 'INSPECTION_UNCERTAIN',
     }),
+    recordReturn: Object.freeze({
+        rpc: 'record_booking_return',
+        operationKey: 'operationId',
+        expectedVersion: 'expectedUpdatedAt',
+        recovery: 'retry_same_payload',
+        uncertainCode: 'RETURN_UNCERTAIN',
+    }),
     flagMissing: Object.freeze({
         rpc: 'flag_missing_equipment',
         operationKey: 'operationId',

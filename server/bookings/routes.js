@@ -4,9 +4,13 @@ const { createAuthenticationMiddleware, requireRoles } = require('../auth');
 
 const { listStudentBookings, getStudentSummary, listStudentHistory, getStudentBooking, listStaffBookings, getStaffBooking } = require('./queries');
 
-const { pickupBooking, submitReturn, inspectReturn, flagMissing, resolveLoss, recordChemicalUsage, correctChemicalUsage } = require('./lifecycle');
+const { pickupBooking, recordReturn, inspectReturn, flagMissing, resolveLoss, recordChemicalUsage, correctChemicalUsage } = require('./lifecycle');
 
 const { submitBooking, reviseBooking, reviewBooking, cancelOwnBooking, cancelStaffBooking } = require('./commands');
+
+const { listStudentActivity, getStudentActivity } = require('./activity');
+
+const { listStaffRecords, getStaffRecord, listStaffReturns, getStaffReturn } = require('./staffHistory');
 
 function createBookingsRouter(authenticate = createAuthenticationMiddleware()) {
     const router = express.Router();
@@ -14,6 +18,8 @@ function createBookingsRouter(authenticate = createAuthenticationMiddleware()) {
     router.use('/admin/bookings', authenticate, requireRoles('admin', 'lab_aid'));
 
     router.use('/admin/returns', authenticate, requireRoles('admin', 'lab_aid'));
+
+    router.use('/admin/records', authenticate, requireRoles('admin', 'lab_aid'));
 
     router.use('/bookings', authenticate, requireRoles('student'));
 
@@ -25,6 +31,10 @@ function createBookingsRouter(authenticate = createAuthenticationMiddleware()) {
 
     router.get('/bookings/history', listStudentHistory);
 
+    router.get('/bookings/activity', listStudentActivity);
+
+    router.get('/bookings/:id/activity', getStudentActivity);
+
     router.get('/bookings/:id', getStudentBooking);
 
     router.put('/bookings/:id', reviseBooking);
@@ -32,6 +42,14 @@ function createBookingsRouter(authenticate = createAuthenticationMiddleware()) {
     router.get('/admin/bookings', listStaffBookings);
 
     router.get('/admin/bookings/:id', getStaffBooking);
+
+    router.get('/admin/records', listStaffRecords);
+
+    router.get('/admin/records/:id', getStaffRecord);
+
+    router.get('/admin/returns', listStaffReturns);
+
+    router.get('/admin/returns/:id', getStaffReturn);
 
     router.post('/admin/bookings/:id/decision', reviewBooking);
 
@@ -41,7 +59,11 @@ function createBookingsRouter(authenticate = createAuthenticationMiddleware()) {
 
     router.post('/admin/bookings/:id/pickup', pickupBooking);
 
-    router.post('/bookings/:id/returns', submitReturn);
+    router.post('/bookings/:id/returns', (_request, response) => response.status(410).json({
+        error: { code: 'STAFF_RETURN_REQUIRED', message: 'Hand equipment to lab staff. Staff records and verifies the return.' },
+    }));
+
+    router.post('/admin/bookings/:id/returns', recordReturn);
 
     router.post('/admin/returns/:id/inspection', inspectReturn);
 

@@ -77,7 +77,7 @@ test('receipt links survive login, show readiness, recover expired sessions and 
 
     let expired = false
 
-    await page.route('**/api/bookings/*', async (route) => {
+    await page.route('**/api/bookings/*/activity', async (route) => {
         const owner = route.request().headers().authorization === 'Bearer student'
 
         if (!owner || expired) {

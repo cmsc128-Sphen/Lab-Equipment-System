@@ -1,5 +1,8 @@
 # S4-08 and S4-09 implementation status
 
+> **Return workflow correction — 2026-12-04:** Students physically hand equipment to staff; they do not submit a return report. Use [Staff-recorded returns](staff-recorded-returns.md) for the current API, permissions and card scope. Student-return sections below describe the retired design and must not be implemented. Existing historical data is preserved.
+
+
 Implemented on `feat/s4-09`; both migrations were applied to hosted Supabase on
 2026-12-03. Hosted lifecycle and quota/rationing SQL regressions passed inside
 rolled-back transactions. Existing application-table checksums were unchanged;

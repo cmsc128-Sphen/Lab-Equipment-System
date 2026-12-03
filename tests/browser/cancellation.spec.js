@@ -35,7 +35,7 @@ async function mockCancellation(page, { staff = false, status = 'pending', onPos
         }))
     }
 
-    await page.route(`**${api}/${requestId}`, (route) => route.fulfill({
+    await page.route(staff ? `**${api}/${requestId}` : `**${api}/${requestId}/activity`, (route) => route.fulfill({
         json: staff ? { booking: { ...booking, lines: [line] } } : { request: { ...booking, items: [line] } },
     }))
 
