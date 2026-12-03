@@ -89,6 +89,9 @@ function ItemDetail({ item, onClose, onEdit }) {
         <div><dt>Location</dt><dd className="ai-plain">{item.location || '—'}</dd></div>
         <div><dt>Specification</dt><dd className="ai-plain">{item.specification || '—'}</dd></div>
         <div><dt>Tags</dt><dd className="ai-plain">{item.tags?.length ? item.tags.join(', ') : '—'}</dd></div>
+        <div><dt>Rationing</dt><dd className="ai-plain">{item.rationed ? 'Rationed' : 'Not rationed'}</dd></div>
+        <div><dt>Per-request limit</dt><dd>{item.rationed && item.rationLimit != null ? show(item.rationLimit) : 'No cap'}</dd></div>
+        <div><dt>Student explanation</dt><dd className="ai-plain">{item.rationed ? (item.rationExplanation || '—') : '—'}</dd></div>
         <div><dt>Catalogue state</dt><dd>{item.isActive ? 'Active' : 'Retired'}</dd></div>
       </dl>
 
@@ -631,6 +634,9 @@ function EditDetailsModal({ item, onClose, onSuccess }) {
   const [location, setLocation] = useState(item.location ?? '')
   const [tagsInput, setTagsInput] = useState((item.tags ?? []).join(', '))
   const [thresholdInput, setThresholdInput] = useState(String(item.lowStockThreshold / item.quantityScale))
+  const [rationed, setRationed] = useState(item.rationed === true)
+  const [rationLimitInput, setRationLimitInput] = useState(item.rationLimit == null ? '' : String(item.rationLimit / item.quantityScale))
+  const [rationExplanation, setRationExplanation] = useState(item.rationExplanation ?? '')
   const [reason, setReason] = useState('')
   const [conflict, setConflict] = useState(false)
   const [uncertain, setUncertain] = useState(false)
@@ -645,6 +651,13 @@ function EditDetailsModal({ item, onClose, onSuccess }) {
   const scaledThreshold = validThreshold ? Math.round(Number(thresholdInput) * liveItem.quantityScale) : null
   const tags = tagsInput.split(',').map((tag) => tag.trim()).filter(Boolean)
   const validTags = tags.length <= 20
+  const validRationLimit = !rationed || rationLimitInput.trim() === ''
+    ? rationLimitInput.trim() === '' || hasValidPrecision(rationLimitInput, isPcs)
+    : hasValidPrecision(rationLimitInput, isPcs)
+  const scaledRationLimit = rationed && validRationLimit && rationLimitInput.trim() !== ''
+    ? Math.round(Number(rationLimitInput) * liveItem.quantityScale) : null
+  const validRationPolicy = validRationLimit
+    && (!rationed || rationExplanation.trim().length <= 1000)
 
   const changes = {}
 
@@ -653,9 +666,13 @@ function EditDetailsModal({ item, onClose, onSuccess }) {
   if (location.trim() !== (liveItem.location ?? '')) changes.location = location.trim()
   if (scaledThreshold !== null && scaledThreshold !== liveItem.lowStockThreshold) changes.lowStockThreshold = scaledThreshold
   if (JSON.stringify(tags) !== JSON.stringify(liveItem.tags ?? [])) changes.tags = tags
+  if (rationed !== Boolean(liveItem.rationed)) changes.rationed = rationed
+  if (scaledRationLimit !== (liveItem.rationLimit ?? null)) changes.rationLimit = scaledRationLimit
+  if (rationExplanation.trim() !== (liveItem.rationExplanation ?? '')) changes.rationExplanation = rationExplanation.trim()
 
   const hasChanges = Object.keys(changes).length > 0
-  const canSave = validName && validThreshold && validTags && (hasChanges || uncertain) && !submitting
+  const canSave = validName && validThreshold && validTags && validRationPolicy
+    && (hasChanges || uncertain) && !submitting
 
   async function handleSave() {
     if (inFlight.current || !canSave) return
@@ -783,6 +800,48 @@ function EditDetailsModal({ item, onClose, onSuccess }) {
             />
             <small>Enter up to 20 tags, separated by commas.</small>
             {!validTags && <small className="ai-modal-banner-error" id="ai-edit-tags-error" role="alert">Use no more than 20 tags.</small>}
+          </label>
+
+          <div className="ai-modal-row">
+            <label className="ai-field">
+              <span>Rationing</span>
+              <label className="ai-checkbox">
+                <input
+                  type="checkbox"
+                  checked={rationed}
+                  onChange={(event) => setRationed(event.target.checked)}
+                  disabled={locked}
+                />
+                Enable rationed quantity policy
+              </label>
+            </label>
+
+            <label className="ai-field">
+              <span>Optional per-request cap ({liveItem.unit})</span>
+              <input
+                type="number"
+                min={isPcs ? '1' : '0.01'}
+                step={isPcs ? '1' : '0.01'}
+                value={rationLimitInput}
+                onChange={(event) => setRationLimitInput(event.target.value)}
+                disabled={locked || !rationed}
+                aria-invalid={rationed && !validRationPolicy}
+              />
+              <small>Leave blank for rationed status without a numeric cap.</small>
+            </label>
+          </div>
+
+          <label className="ai-field">
+            <span>Student-visible explanation</span>
+            <input
+              type="text"
+              value={rationExplanation}
+              onChange={(event) => setRationExplanation(event.target.value)}
+              maxLength={1000}
+              disabled={locked || !rationed}
+              placeholder="Why quantity is limited and how to request it"
+            />
+            {!validRationPolicy && rationed && <small className="ai-modal-banner-error" role="alert">Enter a valid cap in the item unit.</small>}
           </label>
 
           <label className="ai-field">

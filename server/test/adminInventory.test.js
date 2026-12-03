@@ -189,6 +189,9 @@ test('detail edit sends permitted fields with its operation key and saved versio
         p_location: null,
         p_low_stock_threshold: 300,
         p_tags: ['glassware', 'borosilicate'],
+        p_rationed: null,
+        p_ration_limit: null,
+        p_ration_explanation: null,
         p_reason: 'Label correction',
         p_operation_id: operationId,
     });

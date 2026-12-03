@@ -49,6 +49,9 @@ export function normalizeAdminItem(raw) {
       unusable: bucket(raw, stock.unusable, 'damaged quantity'),
     },
     lowStockThreshold: raw.lowStockThreshold ?? (unit === 'pcs' ? 200 : 5000),
+    rationed: Boolean(raw.rationed),
+    rationLimit: raw.rationLimit == null ? null : raw.rationLimit,
+    rationExplanation: typeof raw.rationExplanation === 'string' ? raw.rationExplanation : '',
     isActive: raw.isActive !== false,
     returnPolicy: raw.returnPolicy ?? null,
     updatedAt: raw.updatedAt ?? null,
@@ -165,7 +168,8 @@ export function createAdminInventoryClient({
       return body
     },
 
-    async updateItem({ id, expectedUpdatedAt, operationId, name, specification, location, lowStockThreshold, tags, reason, signal } = {}) {
+    async updateItem({ id, expectedUpdatedAt, operationId, name, specification, location, lowStockThreshold, tags,
+        rationed, rationLimit, rationExplanation, reason, signal } = {}) {
       if (useMock) {
         return { ok: true, result: { itemId: id, updatedAt: new Date().toISOString(), replayed: false } }
       }
@@ -183,7 +187,8 @@ export function createAdminInventoryClient({
             'Content-Type': 'application/json',
           },
           // Undefined fields are dropped by JSON.stringify, so only changed fields are sent.
-          body: JSON.stringify({ name, specification, location, lowStockThreshold, tags, reason, expectedUpdatedAt, operationId }),
+          body: JSON.stringify({ name, specification, location, lowStockThreshold, tags, rationed, rationLimit,
+            rationExplanation, reason, expectedUpdatedAt, operationId }),
           signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(20000)]) : AbortSignal.timeout(20000),
         })
       } catch {

@@ -292,6 +292,11 @@ function InventoryPage() {
                           <span className="status-indicator" aria-hidden="true" />
                           {item.stock.available > 0 ? 'In stock' : 'Out of stock'}
                         </span>
+                        {item.rationed && (
+                          <span className="status-pill rationed" title={item.rationExplanation || 'This item has a per-request quantity limit'}>
+                            Rationed{item.rationLimit != null ? ` · ${(item.rationLimit / item.quantityScale).toLocaleString(undefined, { maximumFractionDigits: 2 })} ${item.unit} cap` : ''}
+                          </span>
+                        )}
                       </td>
                       <td>
                         <button

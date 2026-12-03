@@ -6,6 +6,7 @@ const inventoryColumns = [
     'id', 'code', 'name', 'name_lower', 'specification', 'type', 'category_id',
     'unit', 'quantity_scale', 'total', 'available', 'reserved', 'checked_out',
     'unusable', 'status', 'low_stock_threshold', 'return_policy', 'location', 'tags', 'chemical', 'is_active', 'created_at', 'updated_at',
+    'rationed', 'ration_limit', 'ration_explanation',
     'category:categories!items_category_id_type_fkey!inner(name,is_active)',
 ].join(',');
 
@@ -43,6 +44,9 @@ function toInventoryItem(row) {
         returnPolicy: row.return_policy,
         location: row.location,
         tags: row.tags,
+        rationed: row.rationed,
+        rationLimit: row.ration_limit,
+        rationExplanation: row.ration_explanation,
         chemical: row.chemical,
         searchText,
         isActive: row.is_active,

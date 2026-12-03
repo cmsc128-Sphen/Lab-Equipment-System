@@ -72,7 +72,13 @@ export function toAdminBooking(row) {
                 unit: line.unit,
                 requested,
                 stock,
-                allocated: row.status === 'pending' ? Math.min(requested, stock) : quantity(line.qty_approved),
+                rationed: line.item.rationed === true,
+                rationLimit: line.item.ration_limit == null ? null : quantity(line.item.ration_limit),
+                rationExplanation: line.item.ration_explanation ?? '',
+                allocated: row.status === 'pending'
+                    ? Math.min(requested, stock, line.item.rationed && line.item.ration_limit != null
+                        ? quantity(line.item.ration_limit) : Number.POSITIVE_INFINITY)
+                    : quantity(line.qty_approved),
             }
         }),
     }
