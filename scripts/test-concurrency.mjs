@@ -72,6 +72,8 @@ async function oneWinner(first, second, expectedErrors) {
     const failed = outcomes.find((outcome) => outcome.status === 'rejected')
 
     assert.ok(expectedErrors.some((code) => failed.reason.message.includes(code)), failed.reason.message)
+
+    return outcomes
 }
 
 async function pickedBooking(index) {
@@ -87,9 +89,9 @@ async function pickedBooking(index) {
     return { booking: current, line }
 }
 
-async function report(booking, line) {
-    return JSON.parse(await authenticated(borrower, `public.submit_return_request('${booking.id}','${randomUUID()}',
-        '${booking.updated_at}',${json([{ requestItemId: line.id, quantity: 500 }])})`))
+async function handover(actor, booking, line, { good = 500, damaged = 0, notes = '', operationId = randomUUID() } = {}) {
+    return JSON.parse(await authenticated(actor, `public.record_booking_return('${booking.id}','${operationId}',
+        '${booking.updated_at}',${json([{ requestItemId: line.id, good, damaged, notes }])},'Verified physical return')`))
 }
 
 let started = false
@@ -180,30 +182,50 @@ try {
 
     const first = await pickedBooking(1)
 
-    const reported = await report(first.booking, first.line)
+    // Retired student submission stays inaccessible; only staff can record an actual handover.
+    const submissionPermissions = await row(`select
+        has_function_privilege('authenticated','public.submit_return_request(uuid,uuid,timestamptz,jsonb,text)','execute') as public_allowed,
+        has_function_privilege('authenticated','les_private.submit_return_request(uuid,uuid,timestamptz,jsonb,text)','execute') as private_allowed,
+        has_function_privilege('anon','public.record_booking_return(uuid,uuid,timestamptz,jsonb,text)','execute') as anonymous_allowed`)
 
-    const returnLine = await row(`select id from return_request_items where return_request_id='${reported.returnId}'`)
+    assert.deepEqual(submissionPermissions, { public_allowed: false, private_allowed: false, anonymous_allowed: false })
 
-    const observation = json([{ returnItemId: returnLine.id, good: 500, damaged: 0, notReceived: 0 }])
+    await assert.rejects(() => authenticated(borrower, `public.submit_return_request('${first.booking.id}','${randomUUID()}',
+        '${first.booking.updated_at}',${json([{ requestItemId: first.line.id, quantity: 500 }])})`), /permission denied/)
 
-    const inspect = (actor, returnId, version, observations) => authenticated(actor,
-        `public.inspect_return_request('${returnId}','${randomUUID()}','${version}',${observations})`)
+    await assert.rejects(() => handover(borrower, first.booking, first.line), /LIFECYCLE_FORBIDDEN/)
 
-    await oneWinner(inspect(staff, reported.returnId, reported.returnUpdatedAt, observation),
-        inspect(aide, reported.returnId, reported.returnUpdatedAt, observation), ['LIFECYCLE_STALE', 'LIFECYCLE_STATE'])
+    assert.equal((await row(`select count(*)::int as count from return_requests where request_id='${first.booking.id}'`)).count, 0)
 
-    assert.equal((await row(`select count(*)::int as count from return_inspections where return_request_id='${reported.returnId}'`)).count, 1)
+    // Two staff members contend for the same loan version; only one receipt and stock change commit.
+    const stockBeforeReturn = await row(`select available::int,checked_out::int from items where id='${itemId}'`)
+
+    const firstRace = await oneWinner(handover(staff, first.booking, first.line),
+        handover(aide, first.booking, first.line), ['LIFECYCLE_STALE', 'LIFECYCLE_STATE'])
+
+    const winner = firstRace.find((outcome) => outcome.status === 'fulfilled').value
+
+    const firstReturn = await row(`select source,recorded_by,status from return_requests where id='${winner.returnId}'`)
+
+    assert.deepEqual(firstReturn, { source: 'staff_handover', recorded_by: firstRace[0].status === 'fulfilled' ? staff : aide, status: 'inspected' })
+
+    assert.equal((await row(`select count(*)::int as count from return_requests where request_id='${first.booking.id}'`)).count, 1)
+
+    assert.equal((await row(`select count(*)::int as count from return_inspections where return_request_id='${winner.returnId}'`)).count, 1)
+
+    assert.equal((await row(`select count(*)::int as count from stock_movements where request_id='${first.booking.id}' and type='return'`)).count, 1)
+
+    assert.deepEqual(await row(`select available::int,checked_out::int from items where id='${itemId}'`), {
+        available: stockBeforeReturn.available + 500,
+        checked_out: stockBeforeReturn.checked_out - 500,
+    })
 
     const second = await pickedBooking(2)
 
-    const damagedReturn = await report(second.booking, second.line)
+    const damagedReturn = await handover(staff, second.booking, second.line, { good: 0, damaged: 500, notes: 'Physically damaged' })
 
-    const damagedLine = await row(`select id from return_request_items where return_request_id='${damagedReturn.returnId}'`)
-
-    await inspect(staff, damagedReturn.returnId, damagedReturn.returnUpdatedAt,
-        json([{ returnItemId: damagedLine.id, good: 0, damaged: 500, notReceived: 0, notes: 'Physically damaged' }]))
-
-    const incident = await row(`select id,updated_at from damage_incidents where source_return_item_id='${damagedLine.id}'`)
+    const incident = await row(`select d.id,d.updated_at from damage_incidents d
+        join return_request_items ri on ri.id=d.source_return_item_id where ri.return_request_id='${damagedReturn.returnId}'`)
 
     const stock = await row(`select updated_at from items where id='${itemId}'`)
 
@@ -221,28 +243,69 @@ try {
 
     const currentThird = await row(`select id,updated_at from requests where id='${third.booking.id}'`)
 
-    const foundReturn = await report(currentThird, third.line)
-
-    const foundLine = await row(`select id from return_request_items where return_request_id='${foundReturn.returnId}'`)
-
     const missing = await row(`select id from missing_incidents where request_item_id='${third.line.id}'`)
 
+    // Without an advance report, either the admin loss or the staff physical return can win the lock.
     const loss = authenticated(staff, `public.resolve_missing_equipment_loss('${third.booking.id}','${randomUUID()}',
-        '${foundReturn.updatedAt}',${json([{ missingIncidentId: missing.id, quantity: 500 }])},'Proposed loss')`)
+        '${currentThird.updated_at}',${json([{ missingIncidentId: missing.id, quantity: 500 }])},'Proposed loss')`)
 
-    await oneWinner(loss, inspect(aide, foundReturn.returnId, foundReturn.returnUpdatedAt,
-        json([{ returnItemId: foundLine.id, good: 500, damaged: 0, notReceived: 0 }])), ['LIFECYCLE_STALE', 'LIFECYCLE_QUANTITY', 'LIFECYCLE_STATE'])
+    const foundRace = await oneWinner(loss, handover(aide, currentThird, third.line),
+        ['LIFECYCLE_STALE', 'LIFECYCLE_QUANTITY', 'LIFECYCLE_STATE'])
 
-    assert.equal((await row(`select qty_loss_resolved::int as loss,qty_outstanding::int as outstanding from request_fulfillments where request_item_id='${third.line.id}'`)).loss, 0)
+    const lossWon = foundRace[0].status === 'fulfilled'
+
+    assert.deepEqual(await row(`select qty_loss_resolved::int as loss,qty_returned_good::int as good,
+        qty_outstanding::int as outstanding from request_fulfillments where request_item_id='${third.line.id}'`), {
+        loss: lossWon ? 500 : 0,
+        good: lossWon ? 0 : 500,
+        outstanding: 0,
+    })
+
+    assert.deepEqual(await row(`select qty_found::int as found,qty_written_off::int as loss,
+        qty_unresolved::int as unresolved from missing_incidents where id='${missing.id}'`), {
+        found: lossWon ? 0 : 500,
+        loss: lossWon ? 500 : 0,
+        unresolved: 0,
+    })
+
+    assert.equal((await row(`select count(*)::int as count from return_requests where request_id='${third.booking.id}'`)).count, lossWon ? 0 : 1)
 
     const fourth = await pickedBooking(4)
 
-    const reportRace = (key) => authenticated(borrower, `public.submit_return_request('${fourth.booking.id}','${key}',
-        '${fourth.booking.updated_at}',${json([{ requestItemId: fourth.line.id, quantity: 500 }])})`)
+    // Concurrent retries of one partial handover share the same external key and internal inspection.
+    const returnOperation = randomUUID()
 
-    await oneWinner(reportRace(randomUUID()), reportRace(randomUUID()), ['LIFECYCLE_STALE', 'LIFECYCLE_QUANTITY'])
+    const returnIntent = { good: 300, operationId: returnOperation }
+
+    const returnReplays = await Promise.all([
+        handover(staff, fourth.booking, fourth.line, returnIntent),
+        handover(staff, fourth.booking, fourth.line, returnIntent),
+    ])
+
+    assert.equal(new Set(returnReplays.map((receipt) => receipt.returnId)).size, 1)
+
+    assert.equal(new Set(returnReplays.map((receipt) => receipt.inspectionId)).size, 1)
+
+    assert.deepEqual(returnReplays.map((receipt) => receipt.replayed).sort(), [false, true])
 
     assert.equal((await row(`select count(*)::int as count from return_requests where request_id='${fourth.booking.id}'`)).count, 1)
+
+    assert.equal((await row(`select qty_outstanding::int as outstanding from request_fulfillments where request_item_id='${fourth.line.id}'`)).outstanding, 200)
+
+    // A later physical delivery gets a new key; replaying the first one after closure changes no stock.
+    const partialBooking = await row(`select id,updated_at from requests where id='${fourth.booking.id}'`)
+
+    await handover(aide, partialBooking, fourth.line, { good: 200 })
+
+    assert.deepEqual(await handover(staff, fourth.booking, fourth.line, returnIntent), { ...returnReplays[0], replayed: true })
+
+    await assert.rejects(() => handover(staff, fourth.booking, fourth.line, { good: 200, operationId: returnOperation }), /LIFECYCLE_OPERATION_CONFLICT/)
+
+    assert.equal((await row(`select qty_outstanding::int as outstanding from request_fulfillments where request_item_id='${fourth.line.id}'`)).outstanding, 0)
+
+    assert.equal((await row(`select count(*)::int as count from return_requests where request_id='${fourth.booking.id}'`)).count, 2)
+
+    assert.equal((await row(`select count(*)::int as count from stock_movements where request_id='${fourth.booking.id}' and type='return'`)).count, 2)
 
     const fifth = await row("select id,updated_at from requests where subject='Race 5'")
 
@@ -255,8 +318,10 @@ try {
 
     assert.equal((await row('select count(*)::int as count from items where total <> available+reserved+checked_out+unusable or least(available,reserved,checked_out,unusable)<0')).count, 0)
 
+    assert.equal((await row("select count(*)::int as count from notification_events where event_type='return.submitted'")).count, 0)
+
     // INFO after all real-session races and the final stock conservation assertion pass.
-    console.log('[INFO] concurrency.completed cases=7 hosted_database=untouched')
+    console.log('[INFO] concurrency.completed races=7 return_flow=staff_handover hosted_database=untouched')
 } catch (error) {
     // ERROR identifies a failed local regression without printing environment files or credentials.
     console.error(`[ERROR] concurrency.failed message=${error.message}`)
