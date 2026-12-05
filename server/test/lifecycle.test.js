@@ -113,16 +113,17 @@ test('quota rejection provides a safe 429 and Retry-After while malformed metada
 });
 
 test('students cannot inspect or repair and lab aides cannot authorize losses or corrections', async (context) => {
-    for (const [role, route] of [
+    for (const [role, route, method = 'POST'] of [
         ['student', `/admin/returns/${target}/inspection`],
         ['student', `/admin/bookings/${target}/returns`],
         ['student', `/admin/inventory/${target}/damage/${secondary}/resolve`],
+        ['student', `/admin/inventory/${target}/active`, 'PATCH'],
         ['lab_aid', `/admin/bookings/${target}/loss`],
         ['lab_aid', `/admin/bookings/${target}/chemical-usage/${secondary}/corrections`],
     ]) {
         const api = await fixture(context, { role });
 
-        assert.equal((await api.send(route)).status, 403);
+        assert.equal((await api.send(route, common, method)).status, 403);
 
         assert.equal(api.calls.length, 0);
     }
@@ -159,8 +160,13 @@ test('guarded database conflicts map to safe lifecycle error codes', async (cont
     }
 });
 
-test('inventory rationing and incident resolutions connect to their guarded RPCs', async (context) => {
+test('inventory state, rationing and incident resolutions connect to their guarded RPCs', async (context) => {
     const cases = [
+        {
+            route: `/admin/inventory/${target}/active`, method: 'PATCH', rpc: 'set_inventory_active',
+            body: { operationId, expectedUpdatedAt: version, isActive: false, reason: 'Replaced equipment' },
+            result: { itemId: target, isActive: false, auditId: secondary },
+        },
         {
             route: `/admin/inventory/${target}/rationing`, method: 'PATCH', rpc: 'set_inventory_rationing',
             body: { operationId, expectedUpdatedAt: version, isRationed: true, rationLimit: 200, rationNote: 'Limit two', reason: 'Preserve stock' },
@@ -186,6 +192,30 @@ test('inventory rationing and incident resolutions connect to their guarded RPCs
 
         assert.equal(api.calls[0].args.p_expected_updated_at, version);
     }
+});
+
+test('catalogue state requires a boolean, reason and matching audit receipt', async (context) => {
+    const api = await fixture(context);
+
+    const intent = { operationId, expectedUpdatedAt: version, isActive: false, reason: 'Out of service' };
+
+    // Malformed intent must never reach the database.
+    for (const change of [{ isActive: 'false' }, { isActive: null }, { reason: '' }, { stock: 500 }]) {
+        assert.equal((await api.send(`/admin/inventory/${target}/active`, { ...intent, ...change }, 'PATCH')).status, 400);
+    }
+
+    assert.equal(api.calls.length, 0);
+
+    // A state change without a validated audit identity remains unconfirmed.
+    const incomplete = await fixture(context, {
+        result: { itemId: target, operationId, updatedAt: version, isActive: false, replayed: false },
+    });
+
+    const response = await incomplete.send(`/admin/inventory/${target}/active`, intent, 'PATCH');
+
+    assert.equal(response.status, 503);
+
+    assert.equal((await response.json()).error.code, 'CATALOGUE_STATE_UNCERTAIN');
 });
 
 test('booking quota errors are translated by the existing booking endpoint, not only return adapters', async (context) => {
