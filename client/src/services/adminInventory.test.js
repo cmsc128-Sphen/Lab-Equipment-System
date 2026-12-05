@@ -45,6 +45,45 @@ test('an empty or mismatched creation response is not treated as a saved item', 
     }
 })
 
+test('item detail edits send tags without changing their representation', async () => {
+    let sent
+    const client = createAdminInventoryClient({ getAccessToken: async () => 'staff', useMock: false,
+        fetchImpl: async (url, options) => {
+            sent = { url, options, body: JSON.parse(options.body) }
+            return Response.json({ ok: true, result: {
+                itemId: 'item-1', operationId: 'operation-1', updatedAt: '2026-12-01T00:01:00Z', replayed: false,
+            } })
+        },
+    })
+
+    await client.updateItem({
+        id: 'item-1',
+        expectedUpdatedAt: '2026-12-01T00:00:00Z',
+        operationId: 'operation-1',
+        tags: ['glassware', 'borosilicate'],
+    })
+
+    assert.equal(sent.options.method, 'PATCH')
+    assert.deepEqual(sent.body.tags, ['glassware', 'borosilicate'])
+    assert.equal(sent.body.expectedUpdatedAt, '2026-12-01T00:00:00Z')
+})
+
+test('item edits cannot accept a receipt from another operation or an incomplete response', async () => {
+    // A 200 response alone cannot prove that this particular edit was saved.
+    for (const result of [
+        {},
+        { itemId: 'item', operationId: 'other', updatedAt: '2026-12-05T00:00:00Z', replayed: false },
+        { itemId: 'item', operationId: 'operation', updatedAt: 'invalid', replayed: false },
+    ]) {
+        const client = createAdminInventoryClient({ getAccessToken: async () => 'staff',
+            fetchImpl: async () => Response.json({ ok: true, result }),
+        })
+
+        await assert.rejects(client.updateItem({ id: 'item', operationId: 'operation' }),
+            (error) => error.code === 'EDIT_UNCERTAIN')
+    }
+})
+
 test('staff catalogue fetches later pages before returning searchable items', async () => {
     const calls = []
 
@@ -155,6 +194,8 @@ test('legacy mock options cannot bypass staff authentication or report fake save
     await assert.rejects(client.adjustStock({ id: 'item' }), /must be signed in/)
 
     await assert.rejects(client.createItem({ code: 'BEAKER', name: 'Beaker' }), /must be signed in/)
+
+    await assert.rejects(client.updateItem({ id: 'item' }), /must be signed in/)
 
     assert.equal(fetches, 0)
 })

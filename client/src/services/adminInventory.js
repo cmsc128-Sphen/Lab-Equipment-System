@@ -33,6 +33,9 @@ export function normalizeAdminItem(raw) {
     type: raw.type ?? 'unknown',
     categoryId: raw.categoryId ?? '',
     categoryName: raw.categoryName ?? 'Uncategorised',
+    specification: raw.specification ?? '',
+    location: raw.location ?? '',
+    tags: Array.isArray(raw.tags) ? raw.tags : [],
     unit,
     quantityScale: raw.quantityScale ?? 100,
     stock: {
@@ -139,6 +142,48 @@ export function createAdminInventoryClient({
 
       if (body?.ok !== true || body.result?.itemId !== id || typeof body.result.updatedAt !== 'string') {
         throw Object.assign(new Error('The adjustment outcome is unknown. Retry this same change to confirm it safely.'), { code: 'ADJUST_UNCERTAIN' })
+      }
+
+      return body
+    },
+
+    async updateItem({ id, expectedUpdatedAt, operationId, name, specification, location, lowStockThreshold, tags, reason, signal } = {}) {
+      const token = await getAccessToken()
+      if (!token) throw new Error('You must be signed in to edit inventory items.')
+
+      signal?.throwIfAborted()
+
+      let response
+
+      try {
+        response = await fetchImpl(`${endpoint}/${encodeURIComponent(id)}`, {
+          method: 'PATCH',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          // Undefined fields are dropped by JSON.stringify, so only changed fields are sent.
+          body: JSON.stringify({ name, specification, location, lowStockThreshold, tags, reason, expectedUpdatedAt, operationId }),
+          signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(20000)]) : AbortSignal.timeout(20000),
+        })
+      } catch {
+        throw Object.assign(new Error('The edit outcome is unknown. Retry this same change to confirm it safely.'), { code: 'EDIT_UNCERTAIN' })
+      }
+
+      const body = await response.json().catch(() => ({}))
+
+      if (!response.ok) {
+        const err = new Error(body?.error?.message ?? `Failed to edit item (${response.status}).`)
+        err.code = body?.error?.code ?? ''
+        err.status = response.status
+        err.currentItem = body?.error?.currentItem ?? null
+        throw err
+      }
+
+      if (body?.ok !== true || body.result?.itemId !== id || body.result?.operationId !== operationId
+        || typeof body.result.updatedAt !== 'string' || !Number.isFinite(Date.parse(body.result.updatedAt))
+        || typeof body.result.replayed !== 'boolean') {
+        throw Object.assign(new Error('The edit outcome is unknown. Retry this same change to confirm it safely.'), { code: 'EDIT_UNCERTAIN' })
       }
 
       return body

@@ -530,3 +530,23 @@
   gap: 12px;
   margin-top: 22px;
 }
+
+.admin-inventory-page .ai-facts dd.ai-plain {
+  text-transform: none;
+}
+
+.admin-inventory-page .ai-modal-compare {
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: #f8faf9;
+  font-size: 13px;
+}
+
+.admin-inventory-page .ai-modal-compare p {
+  margin: 0 0 4px;
+}
+
+.admin-inventory-page .ai-modal-compare p:last-child {
+  margin-bottom: 0;
+}

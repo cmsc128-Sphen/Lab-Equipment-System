@@ -25,7 +25,7 @@ async function fixture(context, options = {}) {
                 return { abortSignal: async () => ({ error: options.error,
                     data: name === 'create_inventory_item'
                         ? { id: itemId, code: args.p_code, name: args.p_name }
-                        : { itemId, updatedAt: '2026-11-30T00:01:00Z', replayed: true },
+                        : { itemId, operationId: args.p_operation_id, updatedAt: '2026-11-30T00:01:00Z', replayed: true },
                 }) };
             },
         } };
@@ -60,7 +60,15 @@ async function fixture(context, options = {}) {
         });
     }
 
-    return { adjust, create, calls };
+    async function edit(overrides = {}) {
+        return fetch(`http://127.0.0.1:${server.address().port}/api/admin/inventory/${itemId}`, {
+            method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: '  Renamed beaker ', lowStockThreshold: 300, operationId,
+                expectedUpdatedAt: '2026-11-30T00:00:00Z', ...overrides }),
+        });
+    }
+
+    return { adjust, create, edit, calls };
 }
 
 test('stock adjustment preserves its operation key and saved version through one user-scoped RPC', async (context) => {
@@ -162,4 +170,94 @@ test('unknown RPC errors remain uncertain and do not expose provider details', a
     assert.equal(body.error.code, 'ADJUST_UNCERTAIN');
 
     assert.doesNotMatch(JSON.stringify(body), /Private database error/);
+});
+
+test('detail edit sends permitted fields with its operation key and saved version', async (context) => {
+    const { edit, calls } = await fixture(context);
+
+    const response = await edit({ tags: ['glassware', 'borosilicate'], reason: ' Label correction ' });
+
+    assert.equal(response.status, 200);
+
+    assert.equal(calls[0].name, 'update_inventory_item_details');
+
+    assert.deepEqual(calls[0].args, {
+        p_item_id: itemId,
+        p_expected_updated_at: '2026-11-30T00:00:00Z',
+        p_name: 'Renamed beaker',
+        p_specification: null,
+        p_location: null,
+        p_low_stock_threshold: 300,
+        p_tags: ['glassware', 'borosilicate'],
+        p_reason: 'Label correction',
+        p_operation_id: operationId,
+    });
+});
+
+test('detail edit rejects stock, identity and malformed input before any database call', async (context) => {
+    const student = await fixture(context, { role: 'student' });
+
+    assert.equal((await student.edit()).status, 403);
+
+    assert.equal(student.calls.length, 0);
+
+    const staff = await fixture(context);
+
+    for (const [overrides, code] of [
+        [{ available: 900 }, 'FIELD_NOT_EDITABLE'], [{ stock: { total: 1 } }, 'FIELD_NOT_EDITABLE'],
+        [{ unit: 'mL' }, 'FIELD_NOT_EDITABLE'], [{ type: 'chemical' }, 'FIELD_NOT_EDITABLE'],
+        [{ returnPolicy: 'no_return' }, 'FIELD_NOT_EDITABLE'], [{ code: 'NEW-CODE' }, 'FIELD_NOT_EDITABLE'],
+        [{ name: undefined, lowStockThreshold: undefined }, 'INVALID_EDIT'], [{ name: '   ' }, 'INVALID_EDIT'],
+        [{ name: 'x'.repeat(201) }, 'INVALID_EDIT'], [{ specification: 'x'.repeat(1001) }, 'INVALID_EDIT'],
+        [{ location: 'x'.repeat(201) }, 'INVALID_EDIT'], [{ lowStockThreshold: -1 }, 'INVALID_EDIT'],
+        [{ lowStockThreshold: 1.5 }, 'INVALID_EDIT'], [{ operationId: null }, 'INVALID_EDIT'],
+        [{ tags: 'glassware' }, 'INVALID_EDIT'], [{ tags: Array(21).fill('tag') }, 'INVALID_EDIT'],
+        [{ tags: ['   '] }, 'INVALID_EDIT'],
+        [{ expectedUpdatedAt: null }, 'INVALID_EDIT'], [{ reason: 'x'.repeat(2001) }, 'INVALID_EDIT'],
+    ]) {
+        const response = await staff.edit(overrides);
+
+        assert.equal(response.status, 400, JSON.stringify(overrides));
+
+        assert.equal((await response.json()).error.code, code, JSON.stringify(overrides));
+    }
+
+    assert.equal(staff.calls.length, 0);
+});
+
+test('detail edit returns the current saved details on a version conflict', async (context) => {
+    const current = { name: 'Saved elsewhere', specification: '', location: 'Shelf 2', lowStockThreshold: 200,
+        updatedAt: '2026-11-30T00:05:00.123456+00:00' };
+
+    const { edit } = await fixture(context, { error: { message: `ITEM_EDIT_CONFLICT:${JSON.stringify(current)}` } });
+
+    const response = await edit();
+
+    assert.equal(response.status, 409);
+
+    const body = await response.json();
+
+    assert.equal(body.error.code, 'ITEM_CONFLICT');
+
+    assert.deepEqual(body.error.currentItem, current);
+});
+
+test('detail edit maps known database errors and hides unknown ones', async (context) => {
+    for (const [message, status, code] of [
+        ['ITEM_EDIT_FORBIDDEN', 403, 'FORBIDDEN'], ['ITEM_EDIT_NOT_FOUND', 404, 'ITEM_NOT_FOUND'],
+        ['ITEM_EDIT_NO_CHANGES', 400, 'NO_CHANGES'], ['WHOLE_PIECES_ONLY', 400, 'WHOLE_PIECES_ONLY'],
+        ['OPERATION_ID_REUSED', 409, 'OPERATION_ID_REUSED'], ['Private database failure', 503, 'EDIT_UNCERTAIN'],
+    ]) {
+        const { edit } = await fixture(context, { error: { message } });
+
+        const response = await edit();
+
+        const body = await response.json();
+
+        assert.equal(response.status, status, message);
+
+        assert.equal(body.error.code, code, message);
+
+        assert.doesNotMatch(JSON.stringify(body), /Private/);
+    }
 });

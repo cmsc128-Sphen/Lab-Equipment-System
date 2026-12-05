@@ -114,6 +114,13 @@ const mutationContracts = Object.freeze({
         recovery: 'lookup_item_code',
         uncertainCode: 'CREATE_FAILED',
     }),
+    updateItemDetails: Object.freeze({
+        rpc: 'update_inventory_item_details',
+        operationKey: 'operationId',
+        expectedVersion: 'expectedUpdatedAt',
+        recovery: 'retry_same_payload',
+        uncertainCode: 'EDIT_UNCERTAIN',
+    }),
     setStaffDuty: Object.freeze({
         rpc: 'set_staff_duty',
         operationKey: null,
