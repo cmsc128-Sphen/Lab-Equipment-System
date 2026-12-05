@@ -51,7 +51,7 @@ begin
     select * into after_row from public.items where id=target_id;
     saved_version := (result->>'updatedAt')::timestamptz;
 
-    if result->>'replayed' <> 'false' or after_row.name <> 'Renamed beaker' or after_row.location <> 'Cabinet A-3'
+    if result->>'operationId' <> operation_id::text or result->>'replayed' <> 'false' or after_row.name <> 'Renamed beaker' or after_row.location <> 'Cabinet A-3'
         or after_row.specification <> 'Borosilicate' or after_row.low_stock_threshold <> 300
         or after_row.tags <> array['glassware','borosilicate'] then
         raise exception 'Details were not saved correctly';
@@ -99,6 +99,29 @@ begin
     end;
     reset role;
     if not rejected then raise exception 'Operation key accepted different intent'; end if;
+
+    -- The same fields with a different expected version are a different intent too.
+    rejected := false;
+    set local role authenticated;
+    begin
+        perform public.update_inventory_item_details(target_id,saved_version,'  Renamed beaker ','Borosilicate',
+            'Cabinet A-3',300,array['glassware','borosilicate'],'Label correction',operation_id);
+    exception when others then
+        if sqlerrm <> 'OPERATION_ID_REUSED' then raise; end if;
+        rejected := true;
+    end;
+    reset role;
+    if not rejected then raise exception 'Operation key accepted a different version'; end if;
+
+    -- Audit history also resists privileged maintenance overwrites.
+    rejected := false;
+    begin
+        update public.inventory_item_edits set reason='tampered' where item_id=target_id;
+    exception when others then
+        if sqlerrm <> 'ITEM_EDIT_AUDIT_IMMUTABLE' then raise; end if;
+        rejected := true;
+    end;
+    if not rejected then raise exception 'Privileged audit rewrite succeeded'; end if;
 
     rejected := false;
     set local role authenticated;

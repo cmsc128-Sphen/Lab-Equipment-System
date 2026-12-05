@@ -316,12 +316,45 @@ try {
     authenticated(aide, `public.cancel_booking('${fifth.id}','${fifth.updated_at}','cancel','Unclaimed booking')`),
     ['LIFECYCLE_STALE', 'LIFECYCLE_STATE', 'BOOKING_CONFLICT', 'BOOKING_NOT_CANCELLABLE'])
 
+    const editable = await row(`select id,updated_at from items where id='${itemId}'`)
+
+    const editOperation = randomUUID()
+
+    const editExpression = `public.update_inventory_item_details('${editable.id}','${editable.updated_at}',
+        'Concurrent label',null,null,null,null,null,'${editOperation}')`
+
+    // Two simultaneous retries must share one audit row and one saved version.
+    const edits = await Promise.all([authenticated(staff, editExpression), authenticated(staff, editExpression)])
+
+    assert.deepEqual(edits.map((value) => JSON.parse(value).replayed).sort(), [false, true])
+
+    assert.equal((await row(`select count(*)::int as count from inventory_item_edits where operation_id='${editOperation}'`)).count, 1)
+
+    const anotherId = randomUUID()
+
+    await sql(`insert into items(id,code,name,type,category_id,unit,return_policy,total,available)
+        select '${anotherId}','EDIT-RACE','Edit race',type,category_id,unit,return_policy,0,0
+        from items where id='${itemId}'`)
+
+    const another = await row(`select id,updated_at from items where id='${anotherId}'`)
+
+    const currentEditable = await row(`select id,updated_at from items where id='${itemId}'`)
+
+    const sharedOperation = randomUUID()
+
+    // Accidental key reuse across two items must reject one attempt instead of saving both.
+    await oneWinner(...[currentEditable, another].map((item) => authenticated(staff,
+        `public.update_inventory_item_details('${item.id}','${item.updated_at}',
+        'Shared key label',null,null,null,null,null,'${sharedOperation}')`)), ['OPERATION_ID_REUSED'])
+
+    assert.equal((await row(`select count(*)::int as count from inventory_item_edits where operation_id='${sharedOperation}'`)).count, 1)
+
     assert.equal((await row('select count(*)::int as count from items where total <> available+reserved+checked_out+unusable or least(available,reserved,checked_out,unusable)<0')).count, 0)
 
     assert.equal((await row("select count(*)::int as count from notification_events where event_type='return.submitted'")).count, 0)
 
     // INFO after all real-session races and the final stock conservation assertion pass.
-    console.log('[INFO] concurrency.completed races=7 return_flow=staff_handover hosted_database=untouched')
+    console.log('[INFO] concurrency.completed races=9 return_flow=staff_handover hosted_database=untouched')
 } catch (error) {
     // ERROR identifies a failed local regression without printing environment files or credentials.
     console.error(`[ERROR] concurrency.failed message=${error.message}`)

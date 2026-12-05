@@ -35,6 +35,7 @@ async function editItemDetails(request, response) {
         });
     }
 
+    // INFO marks a validated request without logging private form values.
     console.log('[INFO] admin_inventory.edit_started');
 
     try {
@@ -88,14 +89,16 @@ async function editItemDetails(request, response) {
             throw error;
         }
 
-        if (data?.itemId !== id || typeof data.updatedAt !== 'string' || typeof data.replayed !== 'boolean') {
+        if (data?.itemId !== id || data.operationId !== operationId || !validTimestamp(data.updatedAt) || typeof data.replayed !== 'boolean') {
             throw new Error('Edit result unavailable');
         }
 
+        // INFO is emitted only after validating the database's operation receipt.
         console.log(`[INFO] admin_inventory.edit_completed replayed=${data.replayed}`);
 
         return response.json({ ok: true, result: data });
     } catch {
+        // ERROR keeps provider details private and identifies the safe recovery action.
         console.error('[ERROR] admin_inventory.edit_failed nextAction=retry_same_operation');
 
         return response.status(503).json({

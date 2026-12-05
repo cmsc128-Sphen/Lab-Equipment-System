@@ -148,12 +148,10 @@ export function createAdminInventoryClient({
     },
 
     async updateItem({ id, expectedUpdatedAt, operationId, name, specification, location, lowStockThreshold, tags, reason, signal } = {}) {
-      if (useMock) {
-        return { ok: true, result: { itemId: id, updatedAt: new Date().toISOString(), replayed: false } }
-      }
-
       const token = await getAccessToken()
       if (!token) throw new Error('You must be signed in to edit inventory items.')
+
+      signal?.throwIfAborted()
 
       let response
 
@@ -182,7 +180,9 @@ export function createAdminInventoryClient({
         throw err
       }
 
-      if (body?.ok !== true || body.result?.itemId !== id || typeof body.result.updatedAt !== 'string') {
+      if (body?.ok !== true || body.result?.itemId !== id || body.result?.operationId !== operationId
+        || typeof body.result.updatedAt !== 'string' || !Number.isFinite(Date.parse(body.result.updatedAt))
+        || typeof body.result.replayed !== 'boolean') {
         throw Object.assign(new Error('The edit outcome is unknown. Retry this same change to confirm it safely.'), { code: 'EDIT_UNCERTAIN' })
       }
 

@@ -163,7 +163,7 @@ test('item detail edits can be cancelled or saved and remain visible after reloa
             const body = route.request().postDataJSON()
             item = { ...item, ...body, updatedAt: '2026-12-01T00:01:00Z' }
             await route.fulfill({ json: { ok: true, result: {
-                itemId: item.id, updatedAt: item.updatedAt, replayed: false,
+                itemId: item.id, operationId: body.operationId, updatedAt: item.updatedAt, replayed: false,
             } } })
             return
         }
@@ -202,6 +202,89 @@ test('item detail edits can be cancelled or saved and remain visible after reloa
         .getByRole('heading', { name: 'Updated beaker' })).toBeVisible()
     await expect(page.getByText('glassware, updated', { exact: true })).toBeVisible()
 })
+
+test('blocked edit recovery storage prevents sending metadata and locks the original intent', async ({ page }) => {
+    let sent = 0
+
+    await mockInventory(page)
+    await page.route('**/api/admin/inventory/*', async (route) => {
+        sent += 1
+        await route.abort()
+    })
+    await signInAs(page, 'staff')
+    await page.goto('/inventory/admin/items')
+    await page.locator('.ai-item-button').click()
+    await page.getByRole('button', { name: 'Edit details', exact: true }).click()
+    await page.getByLabel('Item name').fill('Unsent name')
+
+    // Simulate a shared browser blocking persistent recovery storage.
+    await page.evaluate(() => {
+        const setItem = Storage.prototype.setItem
+        Storage.prototype.setItem = function (key, value) {
+            if (key.startsWith('les-item-edit:')) throw new Error('Storage blocked')
+            return setItem.call(this, key, value)
+        }
+    })
+
+    await page.getByRole('button', { name: 'Save changes', exact: true }).click()
+    await expect(page.getByRole('alert')).toContainText('Edit was not sent')
+    await expect(page.getByLabel('Item name')).toBeDisabled()
+    expect(sent).toBe(0)
+})
+
+for (const failure of ['lost response', 'expired session']) {
+    test(`an item edit survives ${failure} and reload with its original operation`, async ({ page }) => {
+        let item = inventoryItem()
+        const attempts = []
+
+        await page.route('**/api/admin/inventory**', async (route) => {
+            if (route.request().method() !== 'PATCH') {
+                await route.fulfill({ json: { items: [item], total: 1, page: 1, limit: 200, truncated: false } })
+                return
+            }
+
+            const body = route.request().postDataJSON()
+            attempts.push(body)
+
+            if (attempts.length === 1) {
+                if (failure === 'lost response') {
+                    // The save committed, but the browser did not receive its receipt.
+                    item = { ...item, name: body.name, updatedAt: '2026-12-05T01:00:00Z' }
+                    await route.abort('connectionreset')
+                } else {
+                    await route.fulfill({ status: 401, json: { error: { code: 'SESSION_EXPIRED', message: 'Sign in again.' } } })
+                }
+                return
+            }
+
+            item = { ...item, name: body.name, updatedAt: '2026-12-05T01:00:00Z' }
+            await route.fulfill({ json: { ok: true, result: {
+                itemId: item.id, operationId: body.operationId, updatedAt: item.updatedAt, replayed: failure === 'lost response',
+            } } })
+        })
+
+        await signInAs(page, 'staff')
+        await page.goto('/inventory/admin/items')
+        await page.locator('.ai-item-button').click()
+        await page.getByRole('button', { name: 'Edit details', exact: true }).click()
+        await page.getByLabel('Item name').fill('Recovered beaker')
+        await page.getByRole('button', { name: 'Save changes', exact: true }).click()
+        await expect(page.getByRole('button', { name: 'Retry confirmation', exact: true })).toBeEnabled()
+
+        // Reload replaces all component state; recovery must come from durable account storage.
+        await page.reload()
+        await page.locator('.ai-item-button').click()
+        await page.getByRole('button', { name: 'Edit details', exact: true }).click()
+        await expect(page.getByLabel('Item name')).toHaveValue('Recovered beaker')
+        await expect(page.getByLabel('Item name')).toBeDisabled()
+        await page.getByRole('button', { name: 'Retry confirmation', exact: true }).click()
+        await expect(page.getByRole('dialog')).toHaveCount(0)
+        expect(attempts).toHaveLength(2)
+        expect(attempts[1]).toEqual(attempts[0])
+        await expect(page.getByRole('region', { name: 'Selected item details' })
+            .getByRole('heading', { name: 'Recovered beaker', exact: true })).toBeVisible()
+    })
+}
 
 test('sorting preserves staff edits and a version conflict cannot be bypassed by sorting again', async ({ page }) => {
     const booking = {
