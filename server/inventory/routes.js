@@ -4,7 +4,9 @@ const { createAuthenticationMiddleware, requireRoles } = require('../auth');
 
 const { listStudentInventory, listStaffInventory, listCategories } = require('./queries');
 
-const { resolveDamage, setRationing } = require('./lifecycle');
+const { resolveDamage, setRationing, setInventoryActive } = require('./lifecycle');
+
+const { listInventoryAudit } = require('./audit');
 
 const { adjustStock, createItem } = require('./commands');
 
@@ -28,6 +30,10 @@ function createInventoryRouter(authenticate = createAuthenticationMiddleware()) 
     router.post('/admin/inventory/:id/damage/:incidentId/resolve', authenticate, requireRoles('lab_aid', 'admin'), resolveDamage);
 
     router.patch('/admin/inventory/:id/rationing', authenticate, requireRoles('lab_aid', 'admin'), setRationing);
+
+    router.patch('/admin/inventory/:id/active', authenticate, requireRoles('lab_aid', 'admin'), setInventoryActive);
+
+    router.get('/admin/inventory/:id/audit', authenticate, requireRoles('lab_aid', 'admin'), listInventoryAudit);
 
     return router;
 }

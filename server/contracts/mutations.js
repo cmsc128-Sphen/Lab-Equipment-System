@@ -79,6 +79,13 @@ const mutationContracts = Object.freeze({
         recovery: 'retry_same_payload',
         uncertainCode: 'RATIONING_UNCERTAIN',
     }),
+    setInventoryActive: Object.freeze({
+        rpc: 'set_inventory_active',
+        operationKey: 'operationId',
+        expectedVersion: 'expectedUpdatedAt',
+        recovery: 'retry_same_payload',
+        uncertainCode: 'CATALOGUE_STATE_UNCERTAIN',
+    }),
     reviseBooking: Object.freeze({
         rpc: 'revise_booking',
         operationKey: 'operationId',

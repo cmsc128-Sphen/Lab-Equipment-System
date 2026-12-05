@@ -349,12 +349,40 @@ try {
 
     assert.equal((await row(`select count(*)::int as count from inventory_item_edits where operation_id='${sharedOperation}'`)).count, 1)
 
+    const activeItem = await row(`select id,updated_at from items where id='${anotherId}'`)
+
+    const retireOperation = randomUUID()
+
+    const retireExpression = `public.set_inventory_active('${activeItem.id}','${retireOperation}',
+        '${activeItem.updated_at}',false,'Retire after inspection')`
+
+    // A lost retirement response can be retried concurrently without duplicating history.
+    const retired = await Promise.all([authenticated(staff, retireExpression), authenticated(staff, retireExpression)])
+
+    assert.deepEqual(retired.map((value) => JSON.parse(value).replayed).sort(), [false, true])
+
+    assert.equal((await row(`select count(*)::int as count from inventory_audit_events
+        where item_id='${activeItem.id}' and action='retired'`)).count, 1)
+
+    const retiredItem = await row(`select id,updated_at from items where id='${activeItem.id}'`)
+
+    // Competing staff must review a refreshed version before changing catalogue eligibility again.
+    await oneWinner(...[staff, aide].map((actor) => authenticated(actor,
+        `public.set_inventory_active('${retiredItem.id}','${randomUUID()}','${retiredItem.updated_at}',true,'Verified active')`)),
+    ['LIFECYCLE_STALE'])
+
+    assert.equal((await row(`select count(*)::int as count from inventory_audit_events
+        where item_id='${retiredItem.id}' and action='reactivated'`)).count, 1)
+
+    assert.equal((await row(`select count(*)::int as count from inventory_audit_events
+        where source='damage_resolutions'`)).count, (await row('select count(*)::int as count from damage_resolutions')).count)
+
     assert.equal((await row('select count(*)::int as count from items where total <> available+reserved+checked_out+unusable or least(available,reserved,checked_out,unusable)<0')).count, 0)
 
     assert.equal((await row("select count(*)::int as count from notification_events where event_type='return.submitted'")).count, 0)
 
     // INFO after all real-session races and the final stock conservation assertion pass.
-    console.log('[INFO] concurrency.completed races=9 return_flow=staff_handover hosted_database=untouched')
+    console.log('[INFO] concurrency.completed races=11 return_flow=staff_handover hosted_database=untouched')
 } catch (error) {
     // ERROR identifies a failed local regression without printing environment files or credentials.
     console.error(`[ERROR] concurrency.failed message=${error.message}`)

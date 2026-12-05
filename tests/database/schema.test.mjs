@@ -90,11 +90,11 @@ test('database migrations and workflow contracts pass on an isolated Postgres da
                 where n.nspname='public' and p.proname in (
                     'create_inventory_item','adjust_inventory_stock','update_inventory_item_details',
                     'checkout_booking','submit_return_request','record_booking_return',
-                    'registration_recovery','complete_registration'
+                    'registration_recovery','complete_registration','set_inventory_active'
                 )
             `)
 
-            assert.equal(result.rows.length, 8)
+            assert.equal(result.rows.length, 9)
 
             for (const row of result.rows) {
                 assert.equal(row.prosecdef, false, row.proname)

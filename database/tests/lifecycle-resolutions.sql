@@ -201,12 +201,22 @@ begin
     select * into damage from public.damage_incidents where id=damage.id;
     select * into equipment from public.items where id=equipment.id;
     if damage.qty_unresolved <> 100 or equipment.available <> 800 or equipment.unusable <> 100 then raise exception 'Partial repair inflated stock'; end if;
+    if (select count(*) from public.inventory_audit_events where item_id=equipment.id and operation_id=op) <> 1
+        or not exists(select 1 from public.inventory_audit_events where item_id=equipment.id and operation_id=op
+            and action='repaired' and details->>'quantity'='100'
+            and before_state->>'unusable'='200' and after_state->>'unusable'='100') then
+        raise exception 'Repair audit is missing, duplicated, or has incorrect balances';
+    end if;
     set local role authenticated;
     perform public.resolve_damaged_inventory(equipment.id,damage.id,gen_random_uuid(),damage.updated_at,equipment.updated_at,'dispose',100,'Irreparable unit');
     reset role;
     select * into equipment from public.items where id=equipment.id;
     if equipment.available <> 800 or equipment.total <> 800 or equipment.unusable <> 0 or equipment.checked_out <> 0 then
         raise exception 'Disposal or loss credited available stock';
+    end if;
+    if (select count(*) from public.inventory_audit_events where item_id=equipment.id and action='disposed'
+        and source='damage_resolutions' and before_state->>'unusable'='100' and after_state->>'unusable'='0') <> 1 then
+        raise exception 'Damage disposal audit is missing or incorrect';
     end if;
 
     -- Chemical measurements never restock already issued chemicals; corrections remain immutable.
