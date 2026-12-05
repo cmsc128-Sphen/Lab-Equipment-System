@@ -40,6 +40,21 @@ outstanding.
 | `npm run build` | PASS | Client production build |
 | Edge browser suite | PASS: 52 tests | Browser suite uses controlled auth/API fixtures |
 
+### PR #48 compatibility follow-up — 2026-12-05
+
+The concurrency harness and its testing guide now include the staff-handover
+fix from `a234626`. This preserves the branch's added chemical-correction
+denial regression and keeps student return-submission permissions revoked.
+
+- `npm run test:concurrency`: PASS, seven races in separate sessions against
+  disposable, network-isolated PostgreSQL 17; the container was removed.
+- `npm run test:db`: PASS, 34 checks including the lab-aide correction denial.
+- `node --check scripts/test-concurrency.mjs` and `git diff --check`: PASS.
+
+These are local results after `854a3d8`, not a new GitHub Actions run. This
+follow-up did not repeat the older full client/server/browser suites or live
+JWT checks, and made no hosted database, permission or application changes.
+
 ## Authorization evidence
 
 | Endpoint or RPC | Identity used by test | Expected result | Actual local result |
@@ -131,10 +146,17 @@ notification events were created, and no notification was sent.
 | `GET /api/bookings/{Student-B-request-id}/activity` | Student B | HTTP 200 and only the owner's marked request | PASS (live JWT) |
 | Same activity route targeting Student B's request | Student A | HTTP 404; no foreign details | PASS (live JWT) |
 | Direct Supabase reads of Student B's return, damage, missing, and chemical-usage rows | Student A JWT | RLS returns zero rows | PASS (live JWT), all four tables |
-| `GET /api/admin/records/{marked-request-id}` | Admin | HTTP 200 and complete matching lifecycle history | PASS (live JWT) |
+| `GET /api/admin/records/{marked-request-id}` | Admin | HTTP 200 and matching currently implemented activity projection | PASS (live JWT); does not establish complete missing-resolution, damage-resolution or chemical-correction timelines |
 | Notification events for the four marked requests | Admin JWT | No event or delivery caused by these lifecycle tests | PASS (live JWT); zero booking notification events |
 
 No live business writes were made to existing inventory or user records.
+
+The records endpoint projects the implemented booking/checkout/inspection
+activity, cumulative fulfillment balances and active chemical usage. Its HTTP
+success does not prove that all resolution events or historical revisions are
+included in the UI or timeline. Detailed missing/damage resolution and chemical
+correction histories remain S4-33 integration work.
+
 Service-role access could not read the protected damage-incident table; the
 incident was retrieved with an ordinary active lab-aide JWT, consistent with
 the table's grants and RLS. The synthetic lifecycle audit trail was retained
