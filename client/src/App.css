@@ -1,4 +1,5 @@
-.page-navigation {
+.page-navigation,
+.login-header {
     position: relative;
     z-index: 20;
     display: flex;
@@ -296,7 +297,8 @@
 }
 
 @media (max-width: 900px) {
-    .page-navigation {
+    .page-navigation,
+    .login-header {
         gap: 16px;
         padding-inline: 16px;
         font-size: 16px;
@@ -312,7 +314,8 @@
 }
 
 @media (max-width: 700px) {
-    .page-navigation {
+    .page-navigation,
+    .login-header {
         flex-wrap: wrap;
         gap: 4px 16px;
         padding: 8px 16px;
@@ -320,6 +323,10 @@
 
     .page-navigation-brand {
         flex: 1;
+        font-size: 14px;
+    }
+
+    .login-header {
         font-size: 14px;
     }
 

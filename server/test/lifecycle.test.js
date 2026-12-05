@@ -65,8 +65,9 @@ async function fixture(context, { role = 'admin', error = null, result = null } 
 test('pickup and return HTTP adapters preserve exact versions, quantities and operation IDs', async (context) => {
     for (const [role, route, rpc, extra] of [
         ['lab_aid', `/admin/bookings/${target}/pickup`, 'checkout_booking', { status: 'claimed', reference: 'REQ-1' }],
-        ['student', `/bookings/${target}/returns`, 'submit_return_request',
-            { status: 'awaiting_inspection', returnId: secondary, reference: 'RET-1', returnUpdatedAt: version }],
+        ['lab_aid', `/admin/bookings/${target}/returns`, 'record_booking_return',
+            { status: 'inspected', returnId: secondary, inspectionId: secondary, requestReference: 'REQ-1',
+                bookingStatus: 'claimed', returnReference: 'RET-1', returnUpdatedAt: version }],
     ]) {
         const result = { requestId: target, operationId, updatedAt: version, replayed: true, ...extra };
 
@@ -91,9 +92,9 @@ test('pickup and return HTTP adapters preserve exact versions, quantities and op
 test('quota rejection provides a safe 429 and Retry-After while malformed metadata stays uncertain', async (context) => {
     const error = { message: 'SUBMISSION_RATE_LIMITED', details: JSON.stringify({ kind: 'return', retryAfterSeconds: 600, resetAt: version }) };
 
-    const api = await fixture(context, { role: 'student', error });
+    const api = await fixture(context, { role: 'lab_aid', error });
 
-    const response = await api.send(`/bookings/${target}/returns`);
+    const response = await api.send(`/admin/bookings/${target}/pickup`);
 
     assert.equal(response.status, 429);
 
@@ -102,9 +103,9 @@ test('quota rejection provides a safe 429 and Retry-After while malformed metada
     assert.equal((await response.json()).error.retryAfterSeconds, 600);
 
     // Untrusted provider details must not become response headers or raw error text.
-    const broken = await fixture(context, { role: 'student', error: { message: 'SUBMISSION_RATE_LIMITED', details: 'private provider text' } });
+    const broken = await fixture(context, { role: 'lab_aid', error: { message: 'SUBMISSION_RATE_LIMITED', details: 'private provider text' } });
 
-    const failure = await broken.send(`/bookings/${target}/returns`);
+    const failure = await broken.send(`/admin/bookings/${target}/pickup`);
 
     assert.equal(failure.status, 503);
 
@@ -114,6 +115,7 @@ test('quota rejection provides a safe 429 and Retry-After while malformed metada
 test('students cannot inspect or repair and lab aides cannot authorize losses or corrections', async (context) => {
     for (const [role, route] of [
         ['student', `/admin/returns/${target}/inspection`],
+        ['student', `/admin/bookings/${target}/returns`],
         ['student', `/admin/inventory/${target}/damage/${secondary}/resolve`],
         ['lab_aid', `/admin/bookings/${target}/loss`],
         ['lab_aid', `/admin/bookings/${target}/chemical-usage/${secondary}/corrections`],
@@ -224,4 +226,14 @@ test('booking quota errors are translated by the existing booking endpoint, not 
     assert.equal(response.headers.get('Retry-After'), '300');
 
     assert.equal((await response.json()).error.kind, 'booking');
+});
+
+test('student return submission is retired without invoking a database mutation', async (context) => {
+    const api = await fixture(context, { role: 'student' });
+
+    const response = await api.send(`/bookings/${target}/returns`);
+
+    assert.equal(response.status, 410);
+
+    assert.equal(api.calls.length, 0);
 });

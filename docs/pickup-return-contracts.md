@@ -1,5 +1,8 @@
 # Pickup and return foundation (S4-09, first slice)
 
+> **Return workflow correction — 2026-12-04:** Students physically hand equipment to staff; they do not submit a return report. Use [Staff-recorded returns](staff-recorded-returns.md) for the current API, permissions and card scope. Student-return sections below describe the retired design and must not be implemented. Existing historical data is preserved.
+
+
 For the selected follow-up implementation decisions, exact adapter contracts,
 ownership and acceptance gates, see [S4-09 team handoff](s4-09-team-handoff.md).
 This document describes the existing first-slice interfaces; the handoff clearly

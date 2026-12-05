@@ -19,11 +19,11 @@ test('student and staff routes remain separated and the staff inventory alias st
 
     await page.goto('/staff/returns')
 
-    await expect(page.getByRole('heading', { name: 'Returns', exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Process returns', exact: true })).toBeVisible()
 
     await page.goto('/staff/records')
 
-    await expect(page.getByRole('heading', { name: 'Records', exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Staff records', exact: true })).toBeVisible()
 })
 
 test('staff booking review renders before any booking is selected', async ({ page }) => {

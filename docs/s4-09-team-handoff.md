@@ -1,5 +1,8 @@
 # S4-09 lifecycle contracts: implementation handoff
 
+> **Return workflow correction — 2026-12-04:** Students physically hand equipment to staff; they do not submit a return report. Use [Staff-recorded returns](staff-recorded-returns.md) for the current API, permissions and card scope. Student-return sections below describe the retired design and must not be implemented. Existing historical data is preserved.
+
+
 Decision date: 2026-12-03. This is the implementation specification selected for
 the team. It is not a claim that the new endpoints, mutations or pages exist.
 The shared migrations and write adapters have since been implemented locally;
