@@ -13,7 +13,7 @@ function item(id) {
 test('new item creation sends scaled quantities and saved settings with the staff token', async () => {
     let sent
 
-    const client = createAdminInventoryClient({ getAccessToken: async () => 'staff', useMock: false,
+    const client = createAdminInventoryClient({ getAccessToken: async () => 'staff',
         fetchImpl: async (url, options) => {
             sent = { url, options, body: JSON.parse(options.body) }
 
@@ -37,7 +37,7 @@ test('new item creation sends scaled quantities and saved settings with the staf
 test('an empty or mismatched creation response is not treated as a saved item', async () => {
     // A proxy or incomplete upstream response must keep the form open for recovery.
     for (const body of [{}, { ok: true, item: { id: 'other', code: 'OTHER', name: 'Other' } }]) {
-        const client = createAdminInventoryClient({ getAccessToken: async () => 'staff', useMock: false,
+        const client = createAdminInventoryClient({ getAccessToken: async () => 'staff',
             fetchImpl: async () => Response.json(body),
         })
 
@@ -71,7 +71,7 @@ test('item detail edits send tags without changing their representation', async 
 test('staff catalogue fetches later pages before returning searchable items', async () => {
     const calls = []
 
-    const client = createAdminInventoryClient({ getAccessToken: async () => 'staff', useMock: false,
+    const client = createAdminInventoryClient({ getAccessToken: async () => 'staff',
         fetchImpl: async (url) => {
             calls.push(url)
 
@@ -101,7 +101,7 @@ test('duplicate or changing catalogue pages fail instead of returning partial se
     ]) {
         let page = 0
 
-        const client = createAdminInventoryClient({ getAccessToken: async () => 'staff', useMock: false,
+        const client = createAdminInventoryClient({ getAccessToken: async () => 'staff',
             fetchImpl: async () => Response.json(++page === 1
                 ? { items: [item('first')], total: 2, page: 1, limit: 200, truncated: true } : secondPage),
         })
@@ -116,7 +116,7 @@ test('a response-lost adjustment retries the same operation and original payload
     const draft = { id: 'item', operationId: 'operation', adjustmentType: 'add', quantity: 100,
         expectedUpdatedAt: '2026-11-30T00:00:00Z', reason: 'Test restock' }
 
-    const client = createAdminInventoryClient({ getAccessToken: async () => 'staff', useMock: false,
+    const client = createAdminInventoryClient({ getAccessToken: async () => 'staff',
         fetchImpl: async (_url, options) => {
             calls.push(JSON.parse(options.body))
 
@@ -154,4 +154,30 @@ test('pending adjustment intent survives reopening and stays scoped to its accou
     clearAdjustmentDraft('staff-a', 'item', storage)
 
     assert.equal(readAdjustmentDraft('staff-a', 'item', storage), null)
+})
+
+
+test('legacy mock options cannot bypass staff authentication or report fake saves', async () => {
+    let fetches = 0
+
+    const client = createAdminInventoryClient({
+        useMock: true,
+        getAccessToken: async () => null,
+        fetchImpl: async () => {
+            fetches += 1
+
+            throw new Error('Unauthenticated calls must stop before fetching')
+        },
+    })
+
+    // An old caller or local configuration must never create a pretend success.
+    await assert.rejects(client.load(), /must be signed in/)
+
+    await assert.rejects(client.loadCategories(), /must be signed in/)
+
+    await assert.rejects(client.adjustStock({ id: 'item' }), /must be signed in/)
+
+    await assert.rejects(client.createItem({ code: 'BEAKER', name: 'Beaker' }), /must be signed in/)
+
+    assert.equal(fetches, 0)
 })

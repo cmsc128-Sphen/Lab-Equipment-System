@@ -1,6 +1,9 @@
 -- Real SQL mutations and permissions in an isolated transaction. No fixtures survive.
 begin;
 
+-- Historical compatibility fixture only: production student return entry points are revoked.
+grant execute on function public.submit_return_request(uuid,uuid,timestamptz,jsonb,text), les_private.submit_return_request(uuid,uuid,timestamptz,jsonb,text) to authenticated;
+
 create function pg_temp.reject_lifecycle_delivery() returns trigger language plpgsql as $$
 begin
     if current_setting('les_test.reject_return_delivery', true) = 'yes' then
@@ -126,6 +129,7 @@ begin
     for check_case in select * from (values
         ('LIFECYCLE_STALE', original_version - interval '1 second', pickup_lines),
         ('LIFECYCLE_INVALID', original_version, pickup_lines || pickup_lines),
+        ('LIFECYCLE_INVALID', original_version, pickup_lines), -- A reduced handover needs notes in the guarded RPC too.
         ('LIFECYCLE_QUANTITY', original_version, jsonb_build_array(
             jsonb_build_object('requestItemId', equipment_line, 'quantity', 300),
             jsonb_build_object('requestItemId', chemical_line, 'quantity', 25001))),

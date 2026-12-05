@@ -1,5 +1,8 @@
 begin;
 
+-- Cancellation scenarios intentionally create more bookings than the normal quota.
+update les_private.submission_limits set window_limit = 1000, daily_limit = 1000;
+
 do $$
 declare
     student uuid;

@@ -2,6 +2,8 @@ const { uuidPattern, validTimestamp } = require('../contracts/validation');
 
 const { mutationContracts } = require('../contracts/mutations');
 
+const { sendSubmissionLimit } = require('../contracts/submissionLimits');
+
 const { validSubmission, validRevision, validDecision, validCancellation } = require('./validation');
 
 const { decisionErrors, submissionErrors, revisionErrors, cancellationErrors, submissionStatuses } = require('./contracts');
@@ -13,8 +15,10 @@ async function submitBooking(request, response) {
 
     const { submissionKey, subject, purpose, borrowDate, returnDate, items } = request.body;
 
-    // INFO before the atomic RPC; only the line count is logged, never borrower details.
-    console.log(`[INFO] bookings.submit_started lines=${items.length}`);
+    const requestId = request.submissionTraceId ?? 'untracked';
+
+    // INFO before the atomic RPC; the line count and random trace ID contain no borrower details.
+    console.log(`[INFO] bookings.submit_started requestId=${requestId} lines=${items.length}`);
 
     try {
         const { data, error } = await request.auth.supabase.rpc(mutationContracts.submitBooking.rpc, {
@@ -27,12 +31,14 @@ async function submitBooking(request, response) {
         }).abortSignal(AbortSignal.timeout(15000));
 
         if (error) {
+            if (sendSubmissionLimit(response, error)) return;
+
             const known = submissionErrors[error.message];
 
             if (!known) throw new Error('Submission unavailable');
 
             // WARN for a rejected submission; nothing was saved and the student can correct it.
-            console.warn(`[WARN] bookings.submit_rejected code=${error.message} nextAction=correct`);
+            console.warn(`[WARN] bookings.submit_rejected requestId=${requestId} code=${error.message} nextAction=correct`);
 
             return response.status(known[0]).json({ error: { code: error.message, message: known[1] } });
         }
@@ -43,14 +49,14 @@ async function submitBooking(request, response) {
             || (!data.replayed && data.status !== 'pending')) throw new Error('Unexpected result');
 
         // INFO only after the database commits the header and lines.
-        console.log(`[INFO] bookings.submit_completed replayed=${Boolean(data.replayed)} notification=${data.replayed ? 'unchanged' : 'queued'}`);
+        console.log(`[INFO] bookings.submit_completed requestId=${requestId} replayed=${Boolean(data.replayed)} notification=${data.replayed ? 'unchanged' : 'queued'}`);
 
         return response.status(data.replayed ? 200 : 201).json({
             id: data.id, reference: data.reference, status: submissionStatuses[data.status], createdAt: data.createdAt,
         });
     } catch {
         // ERROR for uncertain outcomes; retrying with the same submission key cannot save twice.
-        console.error('[ERROR] bookings.submit_failed nextAction=retry_same_key');
+        console.error(`[ERROR] bookings.submit_failed requestId=${requestId} nextAction=retry_same_key`);
 
         return response.status(503).json({ error: { code: 'SUBMISSION_UNAVAILABLE', message: 'Unable to confirm your request was saved. Try submitting again; it will not be saved twice.' } });
     }

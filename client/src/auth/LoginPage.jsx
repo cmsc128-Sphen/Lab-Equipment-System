@@ -4,6 +4,12 @@ import { Link, Navigate, useLocation } from 'react-router'
 
 import { useAuth } from './AuthContext.js'
 
+import { hasRecoveryUrlError } from './passwordRecovery.js'
+
+import { resendSignupConfirmation } from './registrationRecovery.js'
+
+import RegistrationRecovery from './RegistrationRecovery.jsx'
+
 import { loginDestination } from './loginDestination.js'
 
 import departmentMark from '../student/booking/assets/department-mark.png'
@@ -22,6 +28,12 @@ export default function LoginPage() {
     const [submitting, setSubmitting] = useState(false)
 
     const [failure, setFailure] = useState('')
+
+    const [verificationNeeded, setVerificationNeeded] = useState(false)
+
+    const [confirmationMessage, setConfirmationMessage] = useState('')
+
+    const expiredConfirmation = hasRecoveryUrlError(location)
 
     const inFlight = useRef(false)
 
@@ -46,6 +58,32 @@ export default function LoginPage() {
             await signIn(email, password)
 
             setPassword('')
+        } catch (error) {
+            setVerificationNeeded(error.code === 'EMAIL_UNVERIFIED')
+
+            setFailure(error.message)
+        } finally {
+            inFlight.current = false
+
+            setSubmitting(false)
+        }
+    }
+
+    async function resendConfirmation() {
+        if (inFlight.current) return
+
+        inFlight.current = true
+
+        setSubmitting(true)
+
+        setFailure('')
+
+        setConfirmationMessage('')
+
+        try {
+            await resendSignupConfirmation(email, window.location.origin)
+
+            setConfirmationMessage('If this address has an unverified account, a new confirmation email has been requested. Check your inbox and spam folder.')
         } catch (error) {
             setFailure(error.message)
         } finally {
@@ -75,14 +113,14 @@ export default function LoginPage() {
                 <section className="login-panel" aria-labelledby="login-title">
                     <h1 id="login-title">Log in</h1>
                     <p className="login-intro">Sign in with your laboratory account.</p>
-                    {(failure || error) && <p className="login-error" role="alert">{failure || error}</p>}
+                    {(failure || (!session && error)) && <p className="login-error" role="alert">{failure || error}</p>}
+                    {!session && expiredConfirmation && <p className="login-error" role="alert">This confirmation link is invalid or expired. Enter your UP email below to request a new one.</p>}
+                    {confirmationMessage && <p role="status">{confirmationMessage}</p>}
                     {loading ? (
                         <p role="status">Checking your account…</p>
                     ) : session ? (
-                        <div className="login-account-actions">
-                            <button type="button" onClick={retryProfile}>Retry account check</button>
-                            <button type="button" className="login-secondary" onClick={switchAccount}>Use another account</button>
-                        </div>
+                        <RegistrationRecovery key={session.user.id} accountError={error}
+                            onRetry={retryProfile} onSwitchAccount={switchAccount} />
                     ) : (
                         <form onSubmit={submit} aria-busy={submitting}>
                             <label htmlFor="login-email">Email</label>
@@ -93,6 +131,9 @@ export default function LoginPage() {
                                 value={password} onChange={(event) => setPassword(event.target.value)} disabled={submitting} />
                             <p className="login-forgot-password"><Link to="/forgot-password">Forgot password?</Link></p>
                             <button type="submit" disabled={submitting}>{submitting ? 'Logging in…' : 'Log in'}</button>
+                            {(expiredConfirmation || verificationNeeded) && (
+                                <button type="button" className="login-secondary" disabled={submitting} onClick={resendConfirmation}>Resend confirmation email</button>
+                            )}
                         </form>
                     )}
                     <p className="login-help">No account yet? <Link to="/register">Create an account</Link> with your UP email.</p>

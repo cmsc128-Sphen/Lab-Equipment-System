@@ -89,6 +89,58 @@ function toHistoryRecord(record) {
   return { ...item, request }
 }
 
+export function toActivityRequest(row) {
+  const request = { ...toRequest(row), items: toItems(row.items).map((item, index) => ({ ...item, type: row.items[index].item_type })), activity: row.activity ?? null }
+
+  if (!request.activity) {
+    if (['claimed', 'return_pending', 'closed'].includes(request.statusKey)) {
+      throw new Error('The request service did not return checkout details. Try again.')
+    }
+
+    return request
+  }
+
+  const activity = request.activity
+
+  if (!Array.isArray(activity.fulfillments) || !Array.isArray(activity.chemicalUsages)
+    || !Array.isArray(activity.inspections) || typeof activity.historyTruncated !== 'boolean') {
+    throw new Error('The request service returned invalid activity details.')
+  }
+
+  for (const line of activity.fulfillments) {
+    if (!request.items.some((item) => item.id === line.request_item_id)
+      || typeof line.is_returnable !== 'boolean'
+      || !['qty_issued', 'qty_returned_good', 'qty_returned_damaged', 'qty_loss_resolved', 'qty_outstanding'].every((field) =>
+        Number.isSafeInteger(line[field]) && line[field] >= 0)
+      || (line.is_returnable && line.qty_issued !== line.qty_returned_good + line.qty_returned_damaged + line.qty_loss_resolved + line.qty_outstanding)) {
+      throw new Error('The request service returned invalid fulfillment balances.')
+    }
+  }
+
+  for (const usage of activity.chemicalUsages) {
+    if (!request.items.some((item) => item.id === usage.request_item_id)
+      || (usage.revision && (!Number.isSafeInteger(usage.revision.used) || usage.revision.used < 0
+        || !Number.isSafeInteger(usage.revision.discarded) || usage.revision.discarded < 0))) {
+      throw new Error('The request service returned invalid chemical usage.')
+    }
+
+    const fulfillment = activity.fulfillments.find((line) => line.request_item_id === usage.request_item_id)
+
+    if (!fulfillment || (usage.revision && usage.revision.used + usage.revision.discarded !== fulfillment.qty_issued)) {
+      throw new Error('The request service returned inconsistent chemical usage.')
+    }
+  }
+
+  if (activity.inspections.some((inspection) => typeof inspection.id !== 'string'
+    || !Number.isFinite(Date.parse(inspection.created_at)) || typeof inspection.return_request?.return_no !== 'string'
+    || !Array.isArray(inspection.items) || inspection.items.some((line) => typeof line.unit !== 'string'
+      || !['qty_good', 'qty_damaged', 'qty_not_received'].every((field) => Number.isSafeInteger(line[field]) && line[field] >= 0)))) {
+    throw new Error('The request service returned invalid inspection history.')
+  }
+
+  return request
+}
+
 export function createStudentRequestClient({ getAccessToken, fetchImpl = fetch }) {
   async function request(path, { signal, cancellation } = {}) {
     const token = await getAccessToken()
@@ -143,6 +195,40 @@ export function createStudentRequestClient({ getAccessToken, fetchImpl = fetch }
   }
 
   return {
+    async loadActivityPage({ page = 1, limit = 4, status = 'all', dateRange = 'semester', search = '', signal } = {}) {
+      if (!Number.isSafeInteger(page) || page < 1 || page > 10000
+        || !Number.isSafeInteger(limit) || limit < 1 || limit > 20
+        || (status !== 'all' && !Object.hasOwn(studentRequestStatuses, status))
+        || !['semester', 'all'].includes(dateRange) || typeof search !== 'string' || search.length > 100) {
+        throw new TypeError('Request activity filters are invalid.')
+      }
+
+      const params = new URLSearchParams({ page: String(page), limit: String(limit), status, dateRange })
+
+      if (search.trim()) params.set('search', search.trim())
+
+      const body = await request(`/activity?${params}`, { signal })
+
+      if (!Array.isArray(body?.requests) || !Number.isSafeInteger(body.total) || body.total < 0
+        || body.page !== page || body.limit !== limit || body.requests.length > limit) {
+        throw new Error('The request service returned an invalid activity list.')
+      }
+
+      return { requests: body.requests.map(toActivityRequest), total: body.total, page, limit }
+    },
+
+    async loadActivityDetail(id, options = {}) {
+      if (typeof id !== 'string' || !id) throw new TypeError('A request ID is required.')
+
+      const body = await request(`/${encodeURIComponent(id)}/activity`, options)
+
+      if (!body?.request || body.request.id !== id || typeof body.request.updated_at !== 'string') {
+        throw new Error('The request service returned invalid activity details.')
+      }
+
+      return toActivityRequest(body.request)
+    },
+
     async loadHistory({ page = 1, limit = 4, status = 'all', dateRange = 'semester', search = '', signal } = {}) {
       if (!Number.isSafeInteger(page) || page < 1
         || !Number.isSafeInteger(limit) || limit < 1 || limit > 100
