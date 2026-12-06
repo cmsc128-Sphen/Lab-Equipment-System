@@ -8,7 +8,11 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "preview:web": "npm run build && wrangler dev --local --ip 127.0.0.1 --port 8787 --var API_ORIGIN:http://127.0.0.1:3000",
+    "check:deploy-env": "node scripts/check-deploy-env.js",
+    "deploy:web": "npm run check:deploy-env && npm run build && wrangler deploy",
+    "check:worker": "wrangler deploy --dry-run --outdir .wrangler/dry-run"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.119.2",
@@ -22,6 +26,7 @@
     "@types/react-dom": "^19.2.7",
     "@vitejs/plugin-react": "^6.1.1",
     "oxlint": "^1.81.0",
-    "vite": "^8.3.0"
+    "vite": "^8.3.0",
+    "wrangler": "4.171.0"
   }
 }

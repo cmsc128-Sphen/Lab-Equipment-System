@@ -97,7 +97,7 @@ test('website URL configuration blocks unsafe origins and requires an explicit p
     assert.throws(() => emailAppUrl({ NODE_ENV: 'production' }));
 });
 
-test('queued decisions reach SMTP with the configured link and their committed allocations or denial reason', async () => {
+test('queued decisions reach Gmail with the configured link and their committed allocations or denial reason', async () => {
     for (const event of ['booking.approved', 'booking.denied']) {
         // Use an outbox snapshot with different requested and approved amounts.
         const delivery = {
@@ -187,7 +187,7 @@ test('a rejected Ready email records a retryable delivery without repeating its 
     const { worker, calls, sent } = fixture({
         delivery: { id: 'ready-delivery', claimToken: 'claim', recipientEmail: 'owner@example.invalid',
             attemptCount: 1, payload: payload('booking.ready') },
-        sendError: { responseCode: 451 },
+        sendError: { deliveryOutcome: { status: 'failed', code: 'GMAIL_API_RATE_LIMITED' } },
     });
 
     await worker.runOnce();
@@ -198,7 +198,7 @@ test('a rejected Ready email records a retryable delivery without repeating its 
 
     assert.equal(calls[1].args.p_status, 'failed');
 
-    assert.equal(calls[1].args.p_error_code, 'SMTP_TEMPORARY_REJECTION');
+    assert.equal(calls[1].args.p_error_code, 'GMAIL_API_RATE_LIMITED');
 });
 
 test('staff booking alerts include a protected link and requested quantities on the configured website', async () => {
@@ -215,7 +215,7 @@ test('staff booking alerts include a protected link and requested quantities on 
     assert.doesNotMatch(sent[0].text, /access_token|claimToken/);
 });
 
-test('worker saves acceptance only after SMTP accepts and never treats it as inbox delivery', async () => {
+test('worker saves acceptance only after Gmail accepts and never treats it as inbox delivery', async () => {
     const { worker, calls, sent } = fixture();
 
     await worker.runOnce();
@@ -233,8 +233,10 @@ test('worker saves acceptance only after SMTP accepts and never treats it as inb
 
 test('temporary rejection retries but an ambiguous timeout stays uncertain', async () => {
     for (const [sendError, expected] of [
-        [{ responseCode: 451 }, 'failed'], [{ responseCode: 550 }, 'cancelled'],
-        [{ code: 'EAUTH' }, 'cancelled'], [{ code: 'ETIMEDOUT' }, 'uncertain'],
+        [{ deliveryOutcome: { status: 'failed', code: 'GMAIL_API_RATE_LIMITED' } }, 'failed'],
+        [{ deliveryOutcome: { status: 'cancelled', code: 'GMAIL_API_REJECTED' } }, 'cancelled'],
+        [{ deliveryOutcome: { status: 'failed', code: 'GMAIL_AUTH_UNAVAILABLE' } }, 'failed'],
+        [{ code: 'ETIMEDOUT' }, 'uncertain'],
     ]) {
         const { worker, calls } = fixture({ sendError });
 
@@ -243,7 +245,7 @@ test('temporary rejection retries but an ambiguous timeout stays uncertain', asy
         assert.equal(calls[1].args.p_status, expected);
     }
 
-    assert.equal(classifySendError({ code: 'EDNS' }).status, 'failed');
+    assert.equal(classifySendError({ code: 'UNKNOWN' }).status, 'uncertain');
 });
 
 test('idle polls and failed claims never send mail, and unconfirmed acceptance is held', async () => {
@@ -329,7 +331,7 @@ test('bounded batches drain eligible work, stop at idle and share concurrent pol
     await worker.stop();
 });
 
-test('stopping during SMTP waits for durable acknowledgement and does not claim the next queued message', async () => {
+test('stopping during Gmail delivery waits for durable acknowledgement and does not claim the next queued message', async () => {
     let accept;
 
     const waiting = new Promise((resolve) => { accept = resolve; });
@@ -377,7 +379,7 @@ test('stopping during SMTP waits for durable acknowledgement and does not claim 
     assert.deepEqual(await worker.runBatch(), { processed: 0, failed: false });
 });
 
-test('an acknowledgement failure stops the batch and reports failure without another SMTP attempt', async () => {
+test('an acknowledgement failure stops the batch and reports failure without another send attempt', async () => {
     const { worker, sent, calls } = fixture({ databaseFailure: 'finish_notification' });
 
     const result = await worker.runBatch();

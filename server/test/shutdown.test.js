@@ -87,7 +87,7 @@ test('one-shot dispatch stays disabled without opt-in and fails safely for incom
 
     const invalid = spawnSync(process.execPath, ['scripts/dispatch-notifications.js'], {
         cwd: require('node:path').join(__dirname, '..'),
-        env: { ...process.env, EMAIL_WORKER_ENABLED: 'true', SUPABASE_SECRET_KEY: '', EMAIL: 'private@example.invalid', APP_PASSWORD: 'do-not-log-this' },
+        env: { ...process.env, EMAIL_WORKER_ENABLED: 'true', SUPABASE_SECRET_KEY: '', EMAIL: 'private@example.invalid', GOOGLE_REFRESH_TOKEN: 'do-not-log-this' },
         encoding: 'utf8',
     });
 

@@ -1,0 +1,3 @@
+# Only the backend origin belongs here. Supabase browser settings go in client/.env.
+# Copy to .dev.vars for `npm run preview:web`; this file is not uploaded by Wrangler.
+API_ORIGIN=http://127.0.0.1:3000
