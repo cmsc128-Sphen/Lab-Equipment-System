@@ -18,8 +18,8 @@ const emptySummary = {
 const metrics = [
   { key: 'pendingRequests', title: 'Pending requests', note: 'Waiting for staff review' },
   { key: 'readyRequests', title: 'Ready for pickup', note: 'Collect from the laboratory' },
-  { key: 'borrowedItems', title: 'Borrowed items', note: 'Check your return dates' },
-  { key: 'overdueItems', title: 'Overdue items', note: 'Return or contact lab staff' },
+  { key: 'borrowedItems', title: 'Borrowed items', note: 'Reusable pieces still outstanding' },
+  { key: 'overdueItems', title: 'Overdue items', note: 'Outstanding pieces past their return date' },
 ]
 
 function RequestStatus({ request }) {

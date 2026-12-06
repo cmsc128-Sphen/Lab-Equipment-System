@@ -143,7 +143,7 @@ test('late-loading categories use the chosen type and created items retain their
 
     await dialog.getByRole('button', { name: 'Create item', exact: true }).click()
 
-    await expect(dialog).toHaveCount(0)
+    await expect(page.getByRole('dialog', { name: 'Edit inventory item', exact: true })).toHaveCount(0)
 
     expect(created.categoryId).toBe('solvents')
 
@@ -175,13 +175,13 @@ test('item detail edits can be cancelled or saved and remain visible after reloa
     await page.goto('/inventory/admin/items')
     await page.locator('.ai-item-button').click()
 
-    const detail = page.getByRole('region', { name: 'Selected item details' })
+    const detail = page.getByRole('dialog').filter({ has: page.getByRole('button', { name: 'Edit details', exact: true }) })
     await detail.getByRole('button', { name: 'Edit details' }).click()
 
     let dialog = page.getByRole('dialog')
     await dialog.getByLabel('Item name').fill('Cancelled name')
     await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
-    await expect(dialog).toHaveCount(0)
+    await expect(page.getByRole('dialog', { name: 'Edit inventory item', exact: true })).toHaveCount(0)
     await expect(detail.getByRole('heading', { name: 'Test beaker' })).toBeVisible()
     expect(editCalls).toBe(0)
 
@@ -189,8 +189,9 @@ test('item detail edits can be cancelled or saved and remain visible after reloa
     dialog = page.getByRole('dialog')
     await dialog.getByLabel('Item name').fill('Updated beaker')
     await dialog.getByLabel('Tags').fill('glassware, updated')
+    await dialog.getByRole('button', { name: 'Review changes', exact: true }).click()
     await dialog.getByRole('button', { name: 'Save changes', exact: true }).click()
-    await expect(dialog).toHaveCount(0)
+    await expect(page.getByRole('dialog', { name: 'Edit inventory item', exact: true })).toHaveCount(0)
     await expect(detail.getByRole('heading', { name: 'Updated beaker' })).toBeVisible()
     await expect(detail.getByText('glassware, updated', { exact: true })).toBeVisible()
     expect(item.tags).toEqual(['glassware', 'updated'])
@@ -198,7 +199,7 @@ test('item detail edits can be cancelled or saved and remain visible after reloa
 
     await page.reload()
     await page.locator('.ai-item-button').click()
-    await expect(page.getByRole('region', { name: 'Selected item details' })
+    await expect(page.getByRole('dialog').filter({ has: page.getByRole('button', { name: 'Edit details', exact: true }) })
         .getByRole('heading', { name: 'Updated beaker' })).toBeVisible()
     await expect(page.getByText('glassware, updated', { exact: true })).toBeVisible()
 })
@@ -226,9 +227,10 @@ test('blocked edit recovery storage prevents sending metadata and locks the orig
         }
     })
 
+    await page.getByRole('button', { name: 'Review changes', exact: true }).click()
     await page.getByRole('button', { name: 'Save changes', exact: true }).click()
     await expect(page.getByRole('alert')).toContainText('Edit was not sent')
-    await expect(page.getByLabel('Item name')).toBeDisabled()
+    await expect(page.getByRole('button', { name: 'Review changes', exact: true })).toHaveCount(0)
     expect(sent).toBe(0)
 })
 
@@ -268,20 +270,20 @@ for (const failure of ['lost response', 'expired session']) {
         await page.locator('.ai-item-button').click()
         await page.getByRole('button', { name: 'Edit details', exact: true }).click()
         await page.getByLabel('Item name').fill('Recovered beaker')
-        await page.getByRole('button', { name: 'Save changes', exact: true }).click()
+        await page.getByRole('button', { name: 'Review changes', exact: true }).click()
+    await page.getByRole('button', { name: 'Save changes', exact: true }).click()
         await expect(page.getByRole('button', { name: 'Retry confirmation', exact: true })).toBeEnabled()
 
         // Reload replaces all component state; recovery must come from durable account storage.
         await page.reload()
         await page.locator('.ai-item-button').click()
         await page.getByRole('button', { name: 'Edit details', exact: true }).click()
-        await expect(page.getByLabel('Item name')).toHaveValue('Recovered beaker')
-        await expect(page.getByLabel('Item name')).toBeDisabled()
+        await expect(page.getByRole('dialog').getByText('Recovered beaker', { exact: true })).toBeVisible()
         await page.getByRole('button', { name: 'Retry confirmation', exact: true }).click()
-        await expect(page.getByRole('dialog')).toHaveCount(0)
+        await expect(page.getByRole('dialog', { name: 'Edit inventory item', exact: true })).toHaveCount(0)
         expect(attempts).toHaveLength(2)
         expect(attempts[1]).toEqual(attempts[0])
-        await expect(page.getByRole('region', { name: 'Selected item details' })
+        await expect(page.getByRole('dialog').filter({ has: page.getByRole('button', { name: 'Edit details', exact: true }) })
             .getByRole('heading', { name: 'Recovered beaker', exact: true })).toBeVisible()
     })
 }

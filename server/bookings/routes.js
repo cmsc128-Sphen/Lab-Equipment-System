@@ -14,6 +14,8 @@ const { listStaffRecords, getStaffRecord, listStaffReturns, getStaffReturn } = r
 
 const { getBookingMissing } = require('./missing');
 
+const { getConditionHistory } = require('./conditionHistory');
+
 function createBookingsRouter(authenticate = createAuthenticationMiddleware()) {
     const router = express.Router();
 
@@ -52,6 +54,8 @@ function createBookingsRouter(authenticate = createAuthenticationMiddleware()) {
     router.get('/admin/records', listStaffRecords);
 
     router.get('/admin/records/:id', getStaffRecord);
+
+    router.get('/admin/records/:id/conditions', getConditionHistory);
 
     router.get('/admin/returns', listStaffReturns);
 

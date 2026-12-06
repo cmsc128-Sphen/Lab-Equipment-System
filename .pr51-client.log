@@ -1,0 +1,202 @@
+npm notice run test:client
+npm notice run node scripts/test-client.mjs
+✔ saved low-stock thresholds and return policies control inventory status and returnability (2.3822ms)
+✔ account checks report empty and HTML proxy responses without exposing JSON parser errors (40.4129ms)
+✔ account checks distinguish network failures and timeouts from rejected accounts (0.9364ms)
+✔ an expired or invalid session is identified so the provider can clear it (0.4004ms)
+✔ only an active profile belonging to the signed-in user can complete the account check (3.7217ms)
+✔ students return to their request link after sign-in while staff keep their own landing page (1.2968ms)
+✔ untrusted redirect destinations cannot leave the app or bypass role routing (1.7112ms)
+✔ staff alert links survive sign-in only for authorized staff destinations (0.6638ms)
+✔ recovery redirects remain on the configured local or deployed frontend origin (2.0361ms)
+✔ expired and invalid recovery callback errors are recognized without exposing URL contents (0.2875ms)
+✔ recovery email validation is local and does not send invalid input (0.565ms)
+✔ recovery acknowledgement requests use the fixed reset redirect and normalized email (0.9298ms)
+✔ recovery provider errors are sanitized without disclosing account existence (0.294ms)
+✔ new passwords enforce the registration minimum and confirmation (0.1739ms)
+✔ password update clears the local session so the user must sign in again (0.3989ms)
+✔ invalid passwords and missing recovery sessions never attempt an update (0.2727ms)
+✔ expired session errors from the Auth update offer a new recovery link (0.2521ms)
+✔ registration accepts the exact UP domain and rejects lookalikes and subdomains (2.0306ms)
+✔ registration validates identity fields, password length and password confirmation (0.9092ms)
+✔ signup sends normalized identity fields without granting roles or sending password confirmation (0.3222ms)
+✔ invalid addresses never reach Auth and provider failures return safe feedback (0.8194ms)
+[INFO] registration.complete_started
+[INFO] registration.complete_finished status=complete
+[INFO] registration.complete_started
+[INFO] registration.complete_finished status=id_conflict
+[INFO] registration.complete_started
+[INFO] registration.confirmation_requested
+[INFO] registration.confirmation_acknowledged delivery=not_confirmed
+[INFO] registration.confirmation_requested
+✔ registration recovery reads only the signed-in account and rejects malformed provider responses (2.9971ms)
+✔ verified ID corrections normalize only the ID and accept a harmless completed replay (1.1569ms)
+✔ recovery errors do not disclose another account or private database details (0.3864ms)
+✔ expired signup confirmations can be resent only to a normalized UP email and local login redirect (0.7402ms)
+[WARN] registration.complete_failed nextAction=retry_same_identity
+[WARN] registration.confirmation_failed nextAction=wait_then_retry
+✔ known account roles resolve only to their own landing route (0.9238ms)
+✔ unsupported and missing roles do not default to a privileged or student route (0.2912ms)
+✔ page loader sends the session token and preserves database quantities for display (31.6798ms)
+✔ every catalogue page is fetched before returning data for search and filtering (2.5243ms)
+✔ missing sessions and failed requests never fall back to local mock inventory (1.5093ms)
+✔ empty inventory succeeds and cancelled pages stop loading (1.4512ms)
+✔ partial, oversized and invalid catalogues are rejected instead of becoming incomplete search results (2.7192ms)
+✔ database hundredths become human quantities and reviewed allocations survive reload (223.2015ms)
+✔ queue page loads with user token, filters, and sort params (34.1066ms)
+✔ loadDetail fetches a single booking and upstream errors reject cleanly (1.6134ms)
+✔ decision writes preserve the version and scale chemical allocations exactly once (1.1977ms)
+✔ detail reads reject another request or a header without complete line items (1.3486ms)
+✔ missing sessions do not issue an unauthorized fetch (0.3502ms)
+✔ staff booking mapping includes cancellation details when saved (2.4058ms)
+✔ staff pickup posts exact hundredths, original version and a stable operation key (3.815ms)
+✔ staff cancellation posts the action, loaded version and reason with the current token (0.9263ms)
+✔ staff cancellation keeps API errors and requires refresh after an uncertain response (2.0898ms)
+✔ new item creation sends scaled quantities and saved settings with the staff token (31.8718ms)
+✔ an empty or mismatched creation response is not treated as a saved item (1.1412ms)
+✔ item detail edits send tags without changing their representation (1.5595ms)
+✔ item edits cannot accept a receipt from another operation or an incomplete response (0.9759ms)
+✔ rationing mutation uses its guarded route and retries the exact policy operation (1.0067ms)
+✔ catalogue-state mutation validates its operation receipt and exposes the audit reader (2.3375ms)
+✔ rationing mutation rejects incomplete receipts as uncertain (0.6784ms)
+✔ staff catalogue fetches later pages before returning searchable items (2.5415ms)
+✔ duplicate or changing catalogue pages fail instead of returning partial search results (1.0914ms)
+✔ a response-lost adjustment retries the same operation and original payload (0.7906ms)
+✔ pending adjustment intent survives reopening and stays scoped to its account and item (0.3395ms)
+✔ legacy mock options cannot bypass staff authentication or report fake saves (0.3226ms)
+✔ chemical corrections use the usage version and conserve actual issued quantity (11.432ms)
+✔ chemical correction recovery survives reloading only for its account and request (1.0483ms)
+✔ an unresolved edit retains the exact intent for its account and item (2.1914ms)
+✔ a retry cannot replace an unresolved edit with a new payload or operation (1.5088ms)
+✔ blocked storage, corrupted copies and stock fields cannot masquerade as durable edits (0.4276ms)
+✔ rationing and active-state recovery is account-, item-, and operation-scoped (2.1723ms)
+✔ an unresolved lifecycle payload cannot be replaced and must survive storage verification (2.1836ms)
+✔ inventory recovery is account-scoped and cannot replace an unresolved operation (3.3496ms)
+✔ inventory saves require an identity-matching receipt and never automatically retry writes (35.182ms)
+✔ missing flags exclude already investigated equipment and require whole counts, notes and matching microseconds (8.5854ms)
+✔ loss previews require a reason and cannot exceed the selected incident balance (0.4683ms)
+✔ uncertain missing and loss saves preserve the exact account-scoped payload and replay receipt (34.8384ms)
+✔ missing history uses the owner route, bounded pages, no cache and rejects incomplete pages (1.5132ms)
+✔ pickup omits unapproved lines but retains explicit zero for an approved line not handed over (7.4993ms)
+✔ pickup recovery preserves exact account-scoped intent and cannot overwrite an existing operation (2.0514ms)
+✔ corrupt pickup storage is visible and blocked storage prevents saving a recoverable intent (0.6167ms)
+✔ lost pickup responses and expired-session checks replay the saved key, version and quantities (29.4528ms)
+✔ a pickup receipt for a different operation cannot clear the unresolved intent (0.9566ms)
+✔ staff handover records only physically received equipment and leaves the remainder outstanding (39.5434ms)
+✔ inspection requires measured zeroes, exact reported totals, whole pieces and exception notes (0.4933ms)
+✔ saved inspection payload/version/key survive reload and remain scoped to their account (0.6077ms)
+✔ network/401/invalid receipts keep outcomes uncertain and known conflicts are definitive (2.1742ms)
+✔ chemical usage uses actual issue and preserves hundredths without reconciling a saved line twice (0.6569ms)
+✔ duty update sends only the explicit desired value with the captured session (38.4209ms)
+✔ missing sessions and invalid duty values are rejected before a request (1.5949ms)
+✔ uncertain responses and another account response cannot confirm a duty change (2.8684ms)
+✔ request activity uses the grouped endpoint and retains item quantities and lifecycle balances (35.5498ms)
+✔ student request client loads own paged records with the current access token (0.6385ms)
+✔ student history client maps item-level records and sends server-side filters (1.9537ms)
+✔ student history client rejects invalid filters before making a request (0.3955ms)
+✔ student request client maps owned detail quantities and surfaces safe API errors (0.992ms)
+✔ student dashboard summary validates its totals and utility labels remain stable (23.2477ms)
+✔ history quantities distinguish requested amounts from saved zero and partial allocations (22.9386ms)
+✔ receipt reads preserve pickup instructions and reject a mismatched request or malformed instructions (2.6483ms)
+✔ receipt errors distinguish expired sessions from unavailable or other-owner requests (0.7703ms)
+✔ student detail maps saved cancellation attribution and tolerates older records (0.6675ms)
+✔ student cancellation posts the loaded version and reason with the current token (0.4155ms)
+✔ student cancellation keeps API errors and requires refresh after an uncertain response (0.7256ms)
+[INFO] booking.http_started requestId=22a11aa5-4dc6-4180-ba54-b3d903422452 at=2026-12-06T14:53:33.717Z
+[INFO] booking.http_response requestId=22a11aa5-4dc6-4180-ba54-b3d903422452 status=201
+[INFO] booking.http_started requestId=c862c64a-bef2-49d3-a270-cd2127cd728d at=2026-12-06T14:53:33.746Z
+[INFO] booking.http_response requestId=c862c64a-bef2-49d3-a270-cd2127cd728d status=409
+[INFO] booking.http_started requestId=0733372e-b5ed-4f0f-866f-4e47ada7778a at=2026-12-06T14:53:33.747Z
+[INFO] booking.http_response requestId=0733372e-b5ed-4f0f-866f-4e47ada7778a status=502
+[INFO] booking.http_started requestId=233512d2-1f06-4a9b-9afd-d10ed021b295 at=2026-12-06T14:53:33.748Z
+[INFO] booking.http_response requestId=233512d2-1f06-4a9b-9afd-d10ed021b295 status=503
+[INFO] booking.http_started requestId=47b2de1c-40d8-477f-a7b5-bb9ca22c7b44 at=2026-12-06T14:53:33.749Z
+[INFO] booking.http_response requestId=47b2de1c-40d8-477f-a7b5-bb9ca22c7b44 status=504
+[INFO] booking.http_started requestId=6b1444d5-79a0-4907-8bb7-0cffad183a38 at=2026-12-06T14:53:33.750Z
+[INFO] booking.http_response requestId=6b1444d5-79a0-4907-8bb7-0cffad183a38 status=500
+[INFO] booking.http_started requestId=3fb7423f-bc6b-48fb-9b19-3c79088a7889 at=2026-12-06T14:53:33.750Z
+[INFO] booking.http_response requestId=3fb7423f-bc6b-48fb-9b19-3c79088a7889 status=422
+[INFO] booking.http_started requestId=acf974b2-a8e2-4c26-aea6-e5ff837c09f9 at=2026-12-06T14:53:33.751Z
+[WARN] booking.http_failed requestId=acf974b2-a8e2-4c26-aea6-e5ff837c09f9 code=NETWORK nextAction=check_same_submission
+[INFO] booking.http_started requestId=97f1ef39-bc02-4bb7-bf98-f308dc24f414 at=2026-12-06T14:53:33.751Z
+[WARN] booking.http_failed requestId=97f1ef39-bc02-4bb7-bf98-f308dc24f414 code=NETWORK nextAction=check_same_submission
+[INFO] booking.http_started requestId=8060129e-d49c-4b1a-b2bd-a41139b21707 at=2026-12-06T14:53:33.752Z
+[INFO] booking.http_response requestId=8060129e-d49c-4b1a-b2bd-a41139b21707 status=401
+[INFO] booking.http_started requestId=33cbe4ce-16ad-4a03-8e12-2fdddd725eb4 at=2026-12-06T14:53:33.752Z
+[INFO] booking.http_response requestId=33cbe4ce-16ad-4a03-8e12-2fdddd725eb4 status=409
+[INFO] booking.http_started requestId=532c054e-f39a-4f95-95bc-ac3619c6cc20 at=2026-12-06T14:53:33.752Z
+[INFO] booking.http_response requestId=532c054e-f39a-4f95-95bc-ac3619c6cc20 status=201
+[INFO] booking.http_started requestId=e3fb891b-3de6-4e2d-b616-fead280e43c7 at=2026-12-06T14:53:33.753Z
+[WARN] booking.http_failed requestId=e3fb891b-3de6-4e2d-b616-fead280e43c7 code=NETWORK nextAction=check_same_submission
+[INFO] booking.http_started requestId=5c774ac1-cb70-4a56-8b65-b36b89c2100a at=2026-12-06T14:53:33.753Z
+[INFO] booking.http_response requestId=5c774ac1-cb70-4a56-8b65-b36b89c2100a status=200
+[INFO] booking.http_started requestId=456828d6-db55-4f0c-9a3c-c56c12d42d90 at=2026-12-06T14:53:33.754Z
+[WARN] booking.http_failed requestId=456828d6-db55-4f0c-9a3c-c56c12d42d90 code=NETWORK nextAction=check_same_submission
+[INFO] booking.http_started requestId=1bc897d6-466e-4623-aa17-7b47b5d6fa85 at=2026-12-06T14:53:33.754Z
+[INFO] booking.http_response requestId=1bc897d6-466e-4623-aa17-7b47b5d6fa85 status=200
+[INFO] booking.http_started requestId=77d9896b-b942-4123-83a5-d62ccbe3c05e at=2026-12-06T14:53:33.754Z
+[INFO] booking.http_response requestId=77d9896b-b942-4123-83a5-d62ccbe3c05e status=409
+[INFO] booking.http_started requestId=3f508194-85d1-4cf6-8e68-44e0c004672d at=2026-12-06T14:53:33.755Z
+[INFO] booking.http_response requestId=3f508194-85d1-4cf6-8e68-44e0c004672d status=200
+[INFO] booking.http_started requestId=01666b0b-a650-4145-884d-4bf80e5ba00f at=2026-12-06T14:53:33.756Z
+[INFO] booking.http_response requestId=01666b0b-a650-4145-884d-4bf80e5ba00f status=429
+[INFO] booking.http_started requestId=9c34897d-9da4-4c0a-8d94-22733b91973a at=2026-12-06T14:53:33.756Z
+[INFO] booking.http_response requestId=9c34897d-9da4-4c0a-8d94-22733b91973a status=200
+✔ current rationing caps apply to requested quantities without changing actual stock availability (5.984ms)
+✔ accepts whole pcs and up to two-decimal measured quantities (0.9425ms)
+✔ borrower identity is not validated from the form; it comes from the profile (0.2186ms)
+✔ quantity precision follows the unit, not the item category (0.2696ms)
+✔ rejects empty forms, past/reversed dates and nonexistent calendar dates (0.2728ms)
+✔ Manila today advances at Philippine midnight, including the new year (21.1977ms)
+✔ booking date rules use the Manila calendar date (1.845ms)
+✔ rejects empty selection, duplicate items and invalid quantities (0.3105ms)
+✔ quantity feedback names the specific problem (0.2901ms)
+✔ missing and invalid fields each get their own message (0.2658ms)
+✔ correcting a field clears only the errors that no longer apply (0.4997ms)
+✔ builds a trimmed payload with integer-hundredth quantities and no borrower or unit fields (0.3036ms)
+✔ booking payload preserves date-only strings (0.1071ms)
+✔ refreshing a draft keeps quantities, updates stock and drops missing items (0.2226ms)
+✔ an empty inventory ends a stock check and removes every draft item (0.5439ms)
+✔ an empty inventory outside a stock check only reports the removed items (0.1478ms)
+✔ a stock check reports removed items and quantity errors against live stock (0.3529ms)
+✔ reconciling again leaves form values and entered quantity strings intact (0.4756ms)
+✔ an unchanged inventory outside a stock check leaves feedback intact (0.094ms)
+✔ API adapter uses the current access token and returns the confirmed response (32.0271ms)
+✔ API adapter rejects missing/expired sessions and surfaces server validation (1.5849ms)
+✔ gateway and service errors without a server code tell students to wait and check status (2.5738ms)
+✔ other errors without a server code leave the save outcome unresolved (1.2654ms)
+✔ failures carry a code so the page can offer retry, sign-in or a stock recheck (1.6984ms)
+✔ every attempt carries a timeout signal and the same key is resent on retry (0.7567ms)
+✔ only booking rejections establish a definite outcome (0.1726ms)
+✔ reopening after a lost response sends the same request body and returns the original reference (0.7931ms)
+✔ a reused key with changed details surfaces the server conflict code (0.3367ms)
+✔ the request submitter accepts PUT and an endpoint selected from the payload (0.5366ms)
+✔ unchanged revisions compare trimmed text, custom purpose and item quantities independent of order (0.2574ms)
+✔ quota and rationing rejections preserve the payload and expose actionable retry feedback (0.6662ms)
+✔ partial and awaiting-inspection balances remain overdue until staff verify physical receipt (39.7163ms)
+✔ a closed loss or consumables-only booking is completed without claiming physical return (7.2061ms)
+✔ cart persists per user and stores data in booking display units (1.9623ms)
+✔ invalid saved cart data fails explicitly (0.5149ms)
+✔ cart operations require a signed-in user and ignore the old shared cart key (0.204ms)
+✔ booking drafts round-trip per user with the original attempt (0.3751ms)
+✔ invalid JSON and mismatched attempt keys fail explicitly (0.2429ms)
+✔ booking draft writes propagate storage errors (0.1715ms)
+✔ sign-out cleanup removes the signed-out user cart and draft (0.3194ms)
+✔ switching accounts loads only the newly active account cart (0.181ms)
+✔ re-authentication keeps only an unresolved attempt for the same account (0.4131ms)
+✔ edit storage round-trips the exact attempt and display items under an encoded account key (0.6365ms)
+✔ logout clears the unresolved edit and reauthentication preserves it (0.2375ms)
+✔ unreadable edit attempts report how to discard them and are cleared for reauthentication (0.3332ms)
+✔ category and availability filters both constrain the search results (1.5019ms)
+✔ out-of-stock filter retains zero-stock matches (0.9737ms)
+✔ result counts represent the combined filtered set (0.2355ms)
+✔ clearing search and filters restores the full inventory result set (0.1715ms)
+✔ loading, failed read, empty result and populated inventory are distinct states (0.8803ms)
+ℹ tests 142
+ℹ suites 0
+ℹ pass 142
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 764.687

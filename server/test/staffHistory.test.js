@@ -117,6 +117,20 @@ test('checkout and partial-return snapshots reconstruct earlier balances instead
     assert.equal(partial.record.snapshots.length, 2);
 });
 
+test('condition filters apply to request parents before paging without truncating their child items', async (context) => {
+    const { url, queries } = await fixture(context);
+
+    const response = await fetch(`${url}/records?condition=damaged&search=Beaker&dateRange=all`);
+
+    assert.equal(response.status, 200);
+
+    assert.equal(queries[0].searchParams.get('condition_lines.qty_returned_damaged'), 'gt.0');
+
+    assert.match(queries[0].searchParams.get('select'), /condition_lines:request_fulfillments!inner\(\)/);
+
+    assert.ok(queries.some((query) => query.pathname.endsWith('/request_items') && query.searchParams.get('request_id')));
+});
+
 test('return queue and detail include the report version, original quantities and booking context', async (context) => {
     const { url, queries } = await fixture(context);
 

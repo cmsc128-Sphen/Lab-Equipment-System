@@ -33,12 +33,13 @@ async function enrichRecord(supabase, booking, signal, history = false) {
 }
 
 async function listStaffRecords(request, response) {
-    const filters = pageFilters(request.query, ['page', 'limit', 'search', 'status', 'dateRange']);
+    const filters = pageFilters(request.query, ['page', 'limit', 'search', 'status', 'dateRange', 'condition']);
 
-    const { status = 'all', dateRange = 'semester' } = request.query;
+    const { status = 'all', dateRange = 'semester', condition = 'all' } = request.query;
 
     if (!filters || typeof status !== 'string' || !['all', 'active', ...Object.keys(submissionStatuses)].includes(status)
-        || typeof dateRange !== 'string' || !['all', 'semester'].includes(dateRange)) {
+        || typeof dateRange !== 'string' || !['all', 'semester'].includes(dateRange)
+        || !['all', 'good', 'damaged', 'outstanding', 'missing', 'loss'].includes(condition)) {
         return response.status(400).json({ error: { code: 'INVALID_QUERY', message: 'Check the records filters or page.' } });
     }
 
@@ -50,7 +51,16 @@ async function listStaffRecords(request, response) {
 
         const supabase = request.auth.supabase;
 
-        let query = supabase.from('requests').select(staffColumns + (filters.search ? ',matched_items:request_items!request_items_request_id_fkey()' : ''), { count: 'exact' });
+        const conditionRelation = condition === 'missing' ? ',condition_lines:missing_incidents!inner()'
+            : condition !== 'all' ? ',condition_lines:request_fulfillments!inner()' : '';
+
+        let query = supabase.from('requests').select(staffColumns + conditionRelation + (filters.search ? ',matched_items:request_items!request_items_request_id_fkey()' : ''), { count: 'exact' });
+
+        if (condition !== 'all') {
+            const column = { good: 'qty_returned_good', damaged: 'qty_returned_damaged', outstanding: 'qty_outstanding', missing: 'qty_unresolved', loss: 'qty_loss_resolved' }[condition];
+
+            query = query.gt(`condition_lines.${column}`, 0);
+        }
 
         if (status === 'active') query = query.in('status', ['claimed', 'return_pending']);
         else if (status !== 'all') query = query.eq('status', status);

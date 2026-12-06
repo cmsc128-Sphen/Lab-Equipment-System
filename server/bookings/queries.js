@@ -72,26 +72,45 @@ async function getStudentSummary(request, response) {
             .eq('requester_id', userId)
             .eq('status', status)
             .abortSignal(signal);
-        const countItems = (overdueOnly) => {
-            let query = request.auth.supabase.from('request_items')
-                .select('id,request:requests!inner(requester_id,status,return_date)', { count: 'exact', head: true })
-                .eq('request.requester_id', userId)
-                .eq('request.status', 'claimed');
+        const [pending, ready] = await Promise.all([countRequests('pending'), countRequests('ready')]);
 
-            if (overdueOnly) query = query.lt('request.return_date', today);
-
-            return query.abortSignal(signal);
-        };
-
-        const [pending, ready, borrowed, overdue] = await Promise.all([
-            countRequests('pending'),
-            countRequests('ready'),
-            countItems(false),
-            countItems(true),
-        ]);
-        const results = [pending, ready, borrowed, overdue];
-        if (results.some((result) => result.error || !Number.isSafeInteger(result.count) || result.count < 0)) {
+        if ([pending, ready].some((result) => result.error || !Number.isSafeInteger(result.count) || result.count < 0)) {
             throw new Error('Summary unavailable');
+        }
+
+        let borrowedItems = 0;
+
+        let overdueItems = 0;
+
+        let total = null;
+
+        // Count physical reusable pieces still outstanding, including partial handovers.
+        for (let offset = 0; total === null || offset < total; offset += 200) {
+            const result = await request.auth.supabase.from('request_fulfillments')
+                .select('request_item_id,qty_outstanding,request:requests!inner(requester_id,status,return_date)', { count: 'exact' })
+                .eq('request.requester_id', userId).in('request.status', ['claimed', 'return_pending'])
+                .eq('is_returnable', true).gt('qty_outstanding', 0)
+                .order('request_item_id').range(offset, offset + 199).abortSignal(signal);
+
+            if (result.error || !Array.isArray(result.data) || !Number.isSafeInteger(result.count)
+                || (total !== null && result.count !== total)
+                || result.data.length !== Math.min(200, Math.max(0, result.count - offset))) throw new Error('Incomplete summary');
+
+            total = result.count;
+
+            for (const line of result.data) {
+                if (!Number.isSafeInteger(line.qty_outstanding) || line.qty_outstanding <= 0 || line.qty_outstanding % 100 !== 0
+                    || line.request?.requester_id !== userId || !['claimed', 'return_pending'].includes(line.request.status)
+                    || !/^\d{4}-\d{2}-\d{2}$/.test(line.request.return_date)) throw new Error('Invalid outstanding quantity');
+
+                const pieces = line.qty_outstanding / 100;
+
+                borrowedItems += pieces;
+
+                if (line.request.return_date < today) overdueItems += pieces;
+            }
+
+            if (!Number.isSafeInteger(borrowedItems) || !Number.isSafeInteger(overdueItems)) throw new Error('Summary exceeds supported range');
         }
 
         console.log('[INFO] bookings.student_summary_completed');
@@ -99,8 +118,8 @@ async function getStudentSummary(request, response) {
         return response.json({
             pendingRequests: pending.count,
             readyRequests: ready.count,
-            borrowedItems: borrowed.count,
-            overdueItems: overdue.count,
+            borrowedItems,
+            overdueItems,
         });
     } catch {
         console.error('[ERROR] bookings.student_summary_failed nextAction=retry');

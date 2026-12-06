@@ -64,6 +64,15 @@ async function fixture(context, options = {}) {
 
                 if (options.failure) return new Response(JSON.stringify({ message: 'Private provider details' }), { status: 500 });
 
+                if (url.pathname.endsWith('/request_fulfillments')) {
+                    const rows = options.fulfillments ?? [
+                        { request_item_id: lineId, qty_outstanding: 100, request: { requester_id: studentId, status: 'claimed', return_date: '2020-01-01' } },
+                        { request_item_id: bookingId, qty_outstanding: 100, request: { requester_id: studentId, status: 'return_pending', return_date: '2099-01-01' } },
+                    ];
+
+                    return Response.json(rows, { headers: { 'Content-Range': '0-' + (rows.length - 1) + '/' + rows.length } });
+                }
+
                 if (init.method === 'HEAD') {
                     const isRequestItem = url.pathname.endsWith('/request_items');
                     const status = url.searchParams.get(isRequestItem ? 'request.status' : 'status');
@@ -384,7 +393,7 @@ test('only Ready receipts expose configured collection instructions', async (con
     }
 });
 
-test('student summary counts own pending, ready, borrowed, and overdue records', async (context) => {
+test('student summary counts own pending and ready requests plus outstanding reusable pieces', async (context) => {
     const { url, queries } = await fixture(context, {
         role: 'student',
         summaryCounts: { pendingRequests: 3, readyRequests: 1, borrowedItems: 2, overdueItems: 1 },
@@ -400,13 +409,38 @@ test('student summary counts own pending, ready, borrowed, and overdue records',
         borrowedItems: 2,
         overdueItems: 1,
     });
-    assert.equal(queries.length, 4);
-    assert.ok(queries.every(({ init }) => init.method === 'HEAD'));
+    assert.equal(queries.length, 3);
+    assert.ok(queries.slice(0, 2).every(({ init }) => init.method === 'HEAD'));
     assert.ok(queries.every(({ url: queryUrl }) =>
         queryUrl.searchParams.get('requester_id') === `eq.${studentId}`
         || queryUrl.searchParams.get('request.requester_id') === `eq.${studentId}`));
-    assert.equal(queries[2].url.searchParams.get('request.status'), 'eq.claimed');
-    assert.equal(queries[3].url.searchParams.get('request.return_date')?.startsWith('lt.'), true);
+    assert.equal(queries[2].url.searchParams.get('request.status'), 'in.(claimed,return_pending)');
+    assert.equal(queries[2].url.searchParams.get('is_returnable'), 'eq.true');
+    assert.equal(queries[2].url.searchParams.get('qty_outstanding'), 'gt.0');
+});
+
+test('student summary sums physical outstanding pieces after partial returns, not item lines', async (context) => {
+    const { url } = await fixture(context, { role: 'student', fulfillments: [
+        { request_item_id: lineId, qty_outstanding: 300, request: { requester_id: studentId, status: 'return_pending', return_date: '2020-01-01' } },
+        { request_item_id: bookingId, qty_outstanding: 200, request: { requester_id: studentId, status: 'claimed', return_date: '2099-01-01' } },
+    ] });
+
+    const body = await (await fetch(url.replace('/admin/bookings', '/bookings/summary'))).json();
+
+    assert.equal(body.borrowedItems, 5);
+
+    assert.equal(body.overdueItems, 3);
+});
+
+test('student summary rejects fractional or foreign-owner fulfillment data instead of showing false totals', async (context) => {
+    for (const fulfillment of [
+        { request_item_id: lineId, qty_outstanding: 150, request: { requester_id: studentId, status: 'claimed', return_date: '2020-01-01' } },
+        { request_item_id: lineId, qty_outstanding: 100, request: { requester_id: 'another-account', status: 'claimed', return_date: '2020-01-01' } },
+    ]) {
+        const { url } = await fixture(context, { role: 'student', fulfillments: [fulfillment] });
+
+        assert.equal((await fetch(url.replace('/admin/bookings', '/bookings/summary'))).status, 503);
+    }
 });
 
 test('student item history is owner-scoped and applies validated history filters before paging', async (context) => {

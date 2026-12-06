@@ -9,6 +9,18 @@ const equipment = { id: 'beaker', name: 'Beaker', category: 'equipment', quantit
 const chemical = { id: 'salt', name: 'Salt', category: 'chemical', quantity: '0.25', unit: 'g', available: 20 }
 const validate = (fields = form, items = [equipment, chemical]) => validateBooking(fields, items, '2026-10-30')
 
+test('current rationing caps apply to requested quantities without changing actual stock availability', () => {
+  const rationed = { ...equipment, quantity: '3', available: 5, isRationed: true, rationLimit: 200 }
+
+  assert.match(validate(form, [rationed])['item-beaker'], /Maximum 2 pcs/)
+
+  assert.equal(validate(form, [{ ...rationed, quantity: '2' }])['item-beaker'], undefined)
+
+  assert.equal(validate(form, [{ ...rationed, isRationed: false }])['item-beaker'], undefined)
+
+  assert.equal(validate(form, [{ ...rationed, rationLimit: null }])['item-beaker'], undefined)
+})
+
 test('accepts whole pcs and up to two-decimal measured quantities', () => {
   assert.deepEqual(validate(), {})
   assert.deepEqual(validate(form, [{ ...chemical, quantity: '0.1' }, { ...chemical, id: 'water', quantity: '19.99' }]), {})

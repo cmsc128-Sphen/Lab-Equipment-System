@@ -84,6 +84,9 @@ begin
     reset role;
     select * into booking from public.requests where id=booking.id;
 
+    -- Both flags share transaction now(); make the intended earliest incident explicit.
+    update public.missing_incidents set created_at = now() - interval '1 second' where id = incident_id;
+
     set local role authenticated;
     rejected := false;
     begin

@@ -70,12 +70,15 @@ export function toAdminBooking(row) {
             return {
                 id: line.id,
                 name: line.item_name,
+                isRationed: line.item.is_rationed === true,
+                rationLimit: line.item.ration_limit ?? null,
+                rationNote: line.item.ration_note ?? '',
                 category: line.item.category.name,
                 unit: line.unit,
                 requested,
                 stock,
                 rationed: line.item.is_rationed === true,
-                rationLimit: line.item.ration_limit == null ? null : quantity(line.item.ration_limit),
+
                 rationExplanation: line.item.ration_note ?? '',
                 allocated: row.status === 'pending'
                     ? Math.min(requested, stock, line.item.is_rationed && line.item.ration_limit != null
