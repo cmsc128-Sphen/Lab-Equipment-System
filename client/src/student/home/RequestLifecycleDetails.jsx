@@ -4,6 +4,8 @@ import { formatStudentDate } from '../../services/studentRequests.js'
 
 import { RequestStatus } from './StudentRequestList.jsx'
 
+import MissingEquipment from '../../components/MissingEquipment.jsx'
+
 export default function RequestLifecycleDetails({ request, onRefresh }) {
     const activity = request.activity
 
@@ -61,5 +63,6 @@ export default function RequestLifecycleDetails({ request, onRefresh }) {
             {!activity.inspections.length && <p>No returns have been inspected yet.</p>}
             {activity.historyTruncated && <p>Showing the latest 50 inspections. Balances include all verified returns.</p>}
         </section>
+        <MissingEquipment key={`${request.id}:${request.updatedAt}`} record={request} staff={false} />
     </section>
 }

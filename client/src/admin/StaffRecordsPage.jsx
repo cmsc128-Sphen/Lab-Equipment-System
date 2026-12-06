@@ -8,6 +8,8 @@ import { getIdToken } from '../auth/getIdToken.js'
 
 import { createStaffHistoryClient } from '../services/staffHistory.js'
 
+import MissingEquipment from '../components/MissingEquipment.jsx'
+
 import { studentRequestStatuses, formatStudentDate } from '../services/studentRequests.js'
 
 import { activityDate, checkoutDate, itemActivity, quantityLabel, returnSummary } from '../student/home/requestActivity.js'
@@ -148,6 +150,7 @@ function RecordDetail({ id, onSignIn }) {
             <div className="staff-history-title"><h2>Request {record.reference}</h2><StaffStatus record={record} /></div>
             <RecordFields record={record} />
             <RecordItems record={record} />
+            {record.activity && <MissingEquipment key={`${record.id}:${record.updatedAt}:${record.snapshot?.at ?? ''}`} record={record} />}
             <section className="staff-record-history" aria-label="Request and inspection history"><h3>Request and inspection history</h3>
                 <ol>{history.map((entry) => <li key={entry.id}><time>{activityDate(entry.at)}</time> — {entry.label}{entry.notes && <p>{entry.notes}</p>}</li>)}</ol>
                 {record.activity?.historyTruncated && <p>Showing the latest 50 inspections. Current totals include earlier inspections.</p>}

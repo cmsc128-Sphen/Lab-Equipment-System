@@ -10,7 +10,7 @@ const { createNotificationWorker } = require('./worker');
 
 const { emailAppUrl } = require('./config');
 
-function startNotificationWorker(env = process.env) {
+function startNotificationWorker(env = process.env, { start = true } = {}) {
     if (env.EMAIL_WORKER_ENABLED !== 'true') {
         // INFO when sending is deliberately disabled; normal API startup continues.
         console.log('[INFO] notifications.worker_disabled enable=EMAIL_WORKER_ENABLED');
@@ -35,7 +35,7 @@ function startNotificationWorker(env = process.env) {
 
     const worker = createNotificationWorker({ supabase, transport, sender: env.EMAIL.trim(), appUrl, pickupInstructions });
 
-    worker.start();
+    if (start) worker.start();
 
     return worker;
 }

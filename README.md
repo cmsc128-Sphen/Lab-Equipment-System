@@ -17,7 +17,9 @@ The current build connects verified account access, password recovery, student i
 
 Student and staff routes are protected through stored roles, API checks and database rules. Public registration provisions student profiles after email verification; verified ID conflicts use the [registration recovery flow](docs/registration-recovery.md). Stock adjustments preserve operation IDs through retries; item creation and initial-stock audit records are saved atomically. Inventory responses include saved low-stock thresholds and return policies.
 
-Staff Returns and Records are placeholders. Cancellation and expiry release reserved stock, with manual staff expiry after the pickup date. Checkout, full return processing and other lifecycle work remain unfinished. Images and the availability calendar remain deferred. The current review and open findings are in [docs/main2-review.md](docs/main2-review.md).
+Staff Returns and Records connect physical handover inspections, partial returns and separate chemical reconciliation. Cancellation and expiry release reserved stock, with manual staff expiry after the pickup date. [Missing-equipment investigations](docs/missing-equipment.md) add explicit staff flags, administrator-only loss resolution and owner/staff history; their new read migration still needs deployment. Images and the availability calendar remain deferred.
+
+The [Gmail dispatcher](docs/notification-dispatch.md) supports bounded in-process polling, graceful shutdown and a one-shot scheduling command. Final hosting and real delivery/restart acceptance remain open.
 
 Local setup requires both client and server environment files and both development servers. Automated checks run without live credentials; see [docs/testing.md](docs/testing.md). Passing checks do not establish delivery to a real mailbox or a completed pickup-and-return workflow.
 
@@ -170,7 +172,7 @@ inspect good/damaged quantities, preview and save. No student return report is
 required. The staff handover migration is applied to hosted Supabase; old student
 return submission access is retired. Partial balances remain outstanding, and
 chemical usage/disposal is confirmed separately. Staff Returns/Records and
-student history changes are local work pending integrated review.
+student history are connected; production acceptance is tracked separately from automated checks.
 
 The S4-09 [pickup/return foundation](docs/pickup-return-contracts.md) adds an
 additive migration for physical pickup, return reports, fulfillment balances and

@@ -12,6 +12,8 @@ const { listStudentActivity, getStudentActivity } = require('./activity');
 
 const { listStaffRecords, getStaffRecord, listStaffReturns, getStaffReturn } = require('./staffHistory');
 
+const { getBookingMissing } = require('./missing');
+
 function createBookingsRouter(authenticate = createAuthenticationMiddleware()) {
     const router = express.Router();
 
@@ -35,6 +37,8 @@ function createBookingsRouter(authenticate = createAuthenticationMiddleware()) {
 
     router.get('/bookings/:id/activity', getStudentActivity);
 
+    router.get('/bookings/:id/missing', getBookingMissing);
+
     router.get('/bookings/:id', getStudentBooking);
 
     router.put('/bookings/:id', reviseBooking);
@@ -42,6 +46,8 @@ function createBookingsRouter(authenticate = createAuthenticationMiddleware()) {
     router.get('/admin/bookings', listStaffBookings);
 
     router.get('/admin/bookings/:id', getStaffBooking);
+
+    router.get('/admin/bookings/:id/missing', getBookingMissing);
 
     router.get('/admin/records', listStaffRecords);
 

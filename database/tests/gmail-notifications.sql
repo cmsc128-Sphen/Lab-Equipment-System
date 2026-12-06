@@ -103,6 +103,26 @@ begin
     reset role;
     if (claimed->>'id')::uuid <> delivery_id or claimed->>'recipientEmail' <> 'gmail-test-' || student_id || '@up.edu.ph'
         then raise exception 'Student owner/current email not resolved'; end if;
+
+    -- A fresh poll/process may retry explicit failures, but cannot exceed five total attempts.
+    for attempt in 1..5 loop
+        if (claimed->>'attemptCount')::int <> attempt then raise exception 'Retry count was reset'; end if;
+
+        set local role service_role;
+        result := public.finish_notification(delivery_id,(claimed->>'claimToken')::uuid,'failed',null,'SMTP_TEMPORARY_REJECTION');
+        reset role;
+        if not result then raise exception 'Retry result was not durably saved'; end if;
+
+        update public.notification_deliveries set next_attempt_at=now() where id=delivery_id;
+        set local role service_role;
+        claimed := public.claim_notification();
+        reset role;
+
+        if attempt=5 and claimed is not null then raise exception 'Delivery exceeded its retry ceiling'; end if;
+        if attempt<5 and (claimed is null or (claimed->>'id')::uuid <> delivery_id) then
+            raise exception 'Eligible explicit failure was not recoverable by a later poll';
+        end if;
+    end loop;
 end;
 $$;
 

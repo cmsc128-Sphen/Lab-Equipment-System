@@ -104,7 +104,7 @@ merged/deployed completion.
 | S4-07 (Marc/JD) | Add new staff read role-denial tests and ordinary-role SQL read evidence | Real JWT/direct-RPC and cross-workflow security acceptance |
 | S4-39 (team) | Add API/unit tests and five browser scenarios covering these pages | Integrated review, real concurrency and deployed acceptance |
 | S4-26 (Iven) | Staff now consumes the existing return-submission contract | Student return form/submission/recovery still needs implementation |
-| S4-30 (JD/Marc) | Preserve distinction between Not received and Missing | Investigation/loss controls and corresponding detailed history remain open |
+| S4-30 (JD/Marc) | Preserve distinction between Not received and Missing | [Investigation/loss controls and history](missing-equipment.md) implemented on feat/s4-30; new read migration and real-session acceptance pending |
 | S4-38 (JD) | Return page deep links are available for future alerts | Return event template/dispatch integration and actual delivery remain open |
 
 Export, calendar and image upload remain deferred. No mock inventory/accounts

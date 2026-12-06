@@ -31,6 +31,11 @@ function booking() {
 }
 
 async function mockActivity(page, saved = booking()) {
+    await page.route(`**/api/bookings/${bookingId}/missing?*`, (route) => route.fulfill({ json: {
+        requestId: bookingId, reference: saved.request_no, updatedAt: saved.updated_at,
+        at: null, page: 1, limit: 20, total: 0, balances: [], incidents: [],
+    } }))
+
     await page.route('**/api/bookings/activity?*', (route) => {
         const url = new URL(route.request().url())
 

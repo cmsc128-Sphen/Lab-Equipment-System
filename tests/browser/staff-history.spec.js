@@ -37,6 +37,13 @@ function world() {
 }
 
 async function mockHistory(page, state = world(), onInspection) {
+    await page.route(`**/api/admin/bookings/${requestId}/missing?*`, (route) => {
+        const query = new URL(route.request().url()).searchParams
+
+        return route.fulfill({ json: { requestId, reference: state.record.request_no, updatedAt: state.record.updated_at,
+            at: query.get('at'), page: Number(query.get('page')), limit: 20, total: 0, balances: [], incidents: [] } })
+    })
+
     await page.route('**/api/admin/records?*', (route) => {
         const query = new URL(route.request().url()).searchParams
 
@@ -283,4 +290,174 @@ test('a chemical-only borrowed booking can be reconciled without inventing an eq
     await page.getByRole('button', { name: 'Save chemical usage', exact: true }).click()
     await expect(page.getByRole('status').filter({ hasText: 'chemical usage saved' })).toBeVisible()
     expect(state.attempts).toHaveLength(0)
+})
+
+async function mockInvestigations(page, state, { lostResponse = false, stale = false } = {}) {
+    state.incidents = []
+
+    state.missingAttempts = []
+
+    const receipts = new Map()
+
+    await page.route(`**/api/admin/bookings/${requestId}/missing**`, async (route) => {
+        if (route.request().method() === 'GET') {
+            const query = new URL(route.request().url()).searchParams
+
+            return route.fulfill({ json: { requestId, reference: state.record.request_no,
+                updatedAt: stale ? '2026-12-04T09:00:00.123456Z' : state.record.updated_at,
+                at: query.get('at'), page: 1, limit: 20, total: state.incidents.length,
+                balances: [{ requestItemId: equipmentId, unresolved: state.incidents.reduce((sum, line) => sum + line.unresolved, 0) }],
+                incidents: state.incidents } })
+        }
+
+        const payload = route.request().postDataJSON()
+
+        state.missingAttempts.push(payload)
+
+        if (receipts.has(payload.operationId)) return route.fulfill({ json: { ok: true, result: { ...receipts.get(payload.operationId), replayed: true } } })
+
+        const incident = { id: reportId, requestItemId: equipmentId, name: 'Beaker 250 mL', unit: 'pcs', flagged: payload.items[0].quantity,
+            found: 0, loss: 0, unresolved: payload.items[0].quantity, actor: 'Lab staff', createdAt: state.record.updated_at,
+            notes: payload.items[0].notes, resolutionCount: 0, resolutions: [] }
+
+        state.incidents.push(incident)
+
+        state.record.updated_at = '2026-12-04T04:00:00.123456Z'
+
+        const result = { requestId, operationId: payload.operationId, updatedAt: state.record.updated_at, bookingStatus: 'claimed', replayed: false,
+            incidents: [{ incidentId: reportId, unresolvedQuantity: incident.unresolved }] }
+
+        receipts.set(payload.operationId, result)
+
+        if (lostResponse) return route.abort('connectionreset')
+
+        return route.fulfill({ json: { ok: true, result } })
+    })
+
+    await page.route(`**/api/admin/bookings/${requestId}/loss`, (route) => {
+        const payload = route.request().postDataJSON()
+
+        const incident = state.incidents.find((line) => line.id === payload.items[0].missingIncidentId)
+
+        incident.loss += payload.items[0].quantity
+
+        incident.unresolved -= payload.items[0].quantity
+
+        incident.resolutions.push({ id: secondReportId, outcome: 'loss', quantity: payload.items[0].quantity,
+            actor: 'Lab staff', createdAt: '2026-12-04T05:00:00Z', reason: payload.reason })
+
+        incident.resolutionCount += 1
+
+        state.record.activity.fulfillments[0].qty_outstanding -= payload.items[0].quantity
+
+        state.record.activity.fulfillments[0].qty_loss_resolved += payload.items[0].quantity
+
+        state.record.updated_at = '2026-12-04T05:00:00.123456Z'
+
+        return route.fulfill({ json: { ok: true, result: { requestId, operationId: payload.operationId,
+            updatedAt: state.record.updated_at, bookingStatus: 'claimed', replayed: false,
+            incidents: [{ incidentId: incident.id, unresolvedQuantity: incident.unresolved }] } } })
+    })
+}
+
+test('investigation survives a lost response and reload, then admin loss appears in both staff and owner history', async ({ page }, testInfo) => {
+    const state = await mockHistory(page)
+
+    await mockInvestigations(page, state, { lostResponse: true })
+
+    await signInAs(page, 'staff')
+
+    await page.goto('/staff/returns')
+
+    const investigation = page.getByRole('region', { name: 'Missing-equipment investigation' })
+
+    await investigation.getByLabel('Missing quantity for Beaker 250 mL', { exact: true }).fill('1')
+
+    await investigation.getByLabel('Investigation notes for Beaker 250 mL', { exact: true }).fill('Not located in the laboratory')
+
+    await investigation.getByRole('button', { name: 'Review missing flag', exact: true }).click()
+
+    await investigation.getByRole('button', { name: 'Save missing flag', exact: true }).click()
+
+    await expect(page.getByRole('alert')).toContainText('may already be saved')
+
+    await page.reload()
+
+    await page.getByRole('button', { name: 'Check saved operation', exact: true }).click()
+
+    await expect(page.getByRole('region', { name: 'Unconfirmed return operations' })).toHaveCount(0)
+
+    expect(state.missingAttempts).toHaveLength(2)
+
+    expect(state.missingAttempts[1]).toEqual(state.missingAttempts[0])
+
+    expect(state.record.activity.fulfillments[0].qty_outstanding).toBe(300)
+
+    await investigation.getByLabel(`Loss quantity for incident ${reportId}`, { exact: true }).fill('1')
+
+    await investigation.getByLabel('Reason for loss resolution', { exact: true }).fill('Confirmed unrecoverable after investigation')
+
+    await investigation.getByRole('button', { name: 'Review loss resolution', exact: true }).click()
+
+    await expect(investigation).toContainText('It does not add available stock')
+
+    await investigation.getByRole('button', { name: 'Confirm loss resolution', exact: true }).click()
+
+    await expect(investigation).toContainText('1 pc resolved as loss')
+
+    expect(state.record.activity.fulfillments[0].qty_outstanding).toBe(200)
+
+    await page.setViewportSize({ width: 1440, height: 1000 })
+
+    await page.screenshot({ path: testInfo.outputPath('investigation-desktop.png'), fullPage: true })
+
+    await page.goto(`/staff/records/${requestId}`)
+
+    await expect(investigation).toContainText('Confirmed unrecoverable after investigation')
+
+    // The student's read route exposes history but no flag or loss controls.
+    await page.route(`**/api/bookings/${requestId}/activity`, (route) => route.fulfill({ json: { request: state.record } }))
+
+    await page.route(`**/api/bookings/${requestId}/missing?*`, (route) => route.fulfill({ json: {
+        requestId, reference: state.record.request_no, updatedAt: state.record.updated_at,
+        at: null, page: 1, limit: 20, total: 1, balances: [{ requestItemId: equipmentId, unresolved: 0 }], incidents: state.incidents,
+    } }))
+
+    await page.evaluate(() => window.__setTestIdentity('student'))
+
+    await page.goto(`/student/requests/${requestId}`)
+
+    await expect(investigation).toContainText('1 pc resolved as loss')
+
+    await expect(investigation.getByRole('button', { name: /Review missing|Review loss/ })).toHaveCount(0)
+
+    await page.setViewportSize({ width: 390, height: 844 })
+
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+
+    await page.screenshot({ path: testInfo.outputPath('investigation-owner-mobile.png'), fullPage: true })
+})
+
+test('lab aides can investigate but never receive loss controls, and mismatching versions block investigation saves', async ({ page }) => {
+    const state = await mockHistory(page)
+
+    await mockInvestigations(page, state, { stale: true })
+
+    state.incidents.push({ id: reportId, requestItemId: equipmentId, name: 'Beaker 250 mL', unit: 'pcs', flagged: 100,
+        found: 0, loss: 0, unresolved: 100, actor: 'Lab staff', createdAt: state.record.updated_at,
+        notes: 'Investigation pending', resolutionCount: 0, resolutions: [] })
+
+    await signInAs(page, 'lab-aid')
+
+    await page.goto('/staff/returns')
+
+    const investigation = page.getByRole('region', { name: 'Missing-equipment investigation' })
+
+    await expect(investigation).toContainText('This booking changed')
+
+    await expect(investigation.getByRole('button', { name: 'Review missing flag', exact: true })).toBeDisabled()
+
+    await expect(investigation.getByRole('heading', { name: 'Administrator loss resolution', exact: true })).toHaveCount(0)
+
+    expect(state.missingAttempts).toHaveLength(0)
 })

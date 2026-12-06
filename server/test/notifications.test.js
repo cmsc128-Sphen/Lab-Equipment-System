@@ -283,3 +283,116 @@ test('automatic sending is opt-in and enabled workers require a server secret', 
 
     assert.throws(() => startNotificationWorker({ EMAIL_WORKER_ENABLED: 'true' }), /SUPABASE_SECRET_KEY/);
 });
+
+test('bounded batches drain eligible work, stop at idle and share concurrent polls', async () => {
+    const pending = Array.from({ length: 3 }, (_, index) => ({ id: `delivery-${index}`, claimToken: `claim-${index}`,
+        recipientEmail: 'test@example.invalid', attemptCount: 1, payload: payload() }));
+
+    const acknowledged = [];
+
+    const sent = [];
+
+    const worker = createNotificationWorker({ batchSize: 2, sender: 'sender@example.invalid',
+        supabase: { rpc(name, args) {
+            return { abortSignal: async () => {
+                if (name === 'claim_notification') return { data: pending.shift() ?? null };
+
+                acknowledged.push(args.p_id);
+
+                return { data: true };
+            } };
+        } },
+        transport: { async sendMail(message) {
+            sent.push(message.messageId);
+
+            return { accepted: ['test@example.invalid'], messageId: message.messageId };
+        } },
+    });
+
+    // Repeated timer/manual polls must not race inside a single process.
+    const first = worker.runBatch();
+
+    assert.equal(worker.runBatch(), first);
+
+    assert.deepEqual(await first, { processed: 2, failed: false });
+
+    assert.equal(pending.length, 1);
+
+    assert.deepEqual(await worker.runBatch(), { processed: 1, failed: false });
+
+    assert.equal(sent.length, 3);
+
+    assert.equal(new Set(sent).size, 3);
+
+    assert.deepEqual(acknowledged, ['delivery-0', 'delivery-1', 'delivery-2']);
+
+    await worker.stop();
+});
+
+test('stopping during SMTP waits for durable acknowledgement and does not claim the next queued message', async () => {
+    let accept;
+
+    const waiting = new Promise((resolve) => { accept = resolve; });
+
+    let started;
+
+    const sending = new Promise((resolve) => { started = resolve; });
+
+    const calls = [];
+
+    const worker = createNotificationWorker({ sender: 'sender@example.invalid',
+        supabase: { rpc(name) {
+            calls.push(name);
+
+            return { abortSignal: async () => ({ data: name === 'claim_notification'
+                ? { id: 'one', claimToken: 'claim', recipientEmail: 'test@example.invalid', attemptCount: 1, payload: payload() } : true }) };
+        } },
+        transport: { async sendMail() {
+            started();
+
+            await waiting;
+
+            return { accepted: ['test@example.invalid'], messageId: '<one>' };
+        }, close() { calls.push('close'); } },
+    });
+
+    const batch = worker.runBatch();
+
+    await sending;
+
+    const stopping = worker.stop();
+
+    assert.equal(worker.stop(), stopping);
+
+    assert.deepEqual(calls, ['claim_notification']);
+
+    accept();
+
+    await stopping;
+
+    assert.deepEqual(await batch, { processed: 1, failed: false });
+
+    assert.deepEqual(calls, ['claim_notification', 'finish_notification', 'close']);
+
+    assert.deepEqual(await worker.runBatch(), { processed: 0, failed: false });
+});
+
+test('an acknowledgement failure stops the batch and reports failure without another SMTP attempt', async () => {
+    const { worker, sent, calls } = fixture({ databaseFailure: 'finish_notification' });
+
+    const result = await worker.runBatch();
+
+    assert.equal(result.failed, true);
+
+    assert.equal(sent.length, 1);
+
+    assert.deepEqual(calls.map((call) => call.name), ['claim_notification', 'finish_notification']);
+
+    await worker.stop();
+});
+
+test('invalid batch and interval configuration fails before claiming or sending', () => {
+    for (const config of [{ batchSize: 0 }, { batchSize: 101 }, { intervalMs: 0 }]) {
+        assert.throws(() => createNotificationWorker(config), /bounded/);
+    }
+});

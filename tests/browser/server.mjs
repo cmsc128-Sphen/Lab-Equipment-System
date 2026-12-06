@@ -21,7 +21,7 @@ const html = `<html><body><div id="root"></div><script type="module">
         const [registrationComplete, setRegistrationComplete] = React.useState(false);
         const awaitingIdentity = identity === 'pending-student' && !registrationComplete;
         const profile = identity && !awaitingIdentity ? {
-            id: identity, role: identity === 'staff' ? 'admin' : 'student',
+            id: identity, role: identity === 'staff' ? 'admin' : identity === 'lab-aid' ? 'lab_aid' : 'student',
             id_number: '2026-00001', first_name: 'Test', last_name: 'User', is_on_duty: false,
         } : null;
         const session = identity ? {access_token: identity, user: {id: identity}} : null;
