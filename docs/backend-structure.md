@@ -8,6 +8,7 @@ and database behavior. It does not require a database migration.
 server/
   app.js                    mounts routers and error handling
   index.js                  starts the HTTP listener and optional mail worker
+  shutdown.js               awaits HTTP drain and in-flight mail acknowledgement
   auth.js                   verified account and role middleware
   errors.js                 parser/unhandled API error boundary
   supabase.js               user-scoped clients and connectivity
@@ -22,6 +23,7 @@ server/
     commands.js             submission/review RPC adapters and safe outcomes
     validation.js           request/decision shape checks
     contracts.js            booking status labels and operation-specific errors
+    missing.js              guarded, bounded incident and resolution history reads
   inventory/
     routes.js               path registration and permissions
     queries.js              catalogue/categories and item response mapping
@@ -35,6 +37,7 @@ server/
   bookings.js               compatibility export for existing callers/tests
   inventory.js              compatibility export for existing callers/tests
   notifications.js          compatibility export for existing callers/tests
+  scripts/dispatch-notifications.js  bounded one-shot outbox worker for scheduling
   test/                     public HTTP and worker regression tests
 ```
 

@@ -86,7 +86,7 @@ history and balances; RET references now identify internal staff return records.
 - S4-13: student My requests displays saved results; no Request return action.
 - S4-09, S4-07, S4-10, S4-31, S4-33 and S4-39: update contracts, security,
   navigation, chemical independence, audit semantics and test evidence.
-- S4-30 remains separate investigation/admin loss work. Calendar/export/images
+- S4-30 adds [investigation/admin loss controls and history](missing-equipment.md); its read migration and real-session acceptance remain pending. Calendar/export/images
   remain deferred; chemical correction and condition filtering remain open.
 
 ## Verification boundaries

@@ -2,12 +2,19 @@ const { mutationContracts } = require('../contracts/mutations');
 
 const { executeLifecycle } = require('../contracts/lifecycle');
 
-const { uuidPattern, validTimestamp } = require('../contracts/validation');
+const { uuidPattern, validTimestamp, isStoredQuantity } = require('../contracts/validation');
 
 const commonFields = ['operationId', 'expectedUpdatedAt', 'items', 'notes'];
 
 function requestResult(data) {
     return typeof data.requestReference === 'string' && ['claimed', 'return_pending', 'closed'].includes(data.bookingStatus);
+}
+
+function incidentResult(data, items, loss = false) {
+    return requestResult(data) && Array.isArray(data.incidents) && data.incidents.length === items.length
+        && new Set(data.incidents.map((line) => line.incidentId)).size === data.incidents.length
+        && data.incidents.every((line) => uuidPattern.test(line.incidentId ?? '') && isStoredQuantity(line.unresolvedQuantity)
+            && (!loss || items.some((item) => item.missingIncidentId === line.incidentId)));
 }
 
 function pickupBooking(request, response) {
@@ -76,7 +83,7 @@ function flagMissing(request, response) {
         args: { p_request_id: request.params.id, p_operation_id: body.operationId, p_expected_updated_at: body.expectedUpdatedAt,
             p_items: body.items, p_notes: body.notes ?? '' },
         identities: { requestId: request.params.id },
-        validateResult: (data) => requestResult(data) && Array.isArray(data.incidents),
+        validateResult: (data) => incidentResult(data, body.items),
     });
 }
 
@@ -89,7 +96,7 @@ function resolveLoss(request, response) {
         args: { p_request_id: request.params.id, p_operation_id: body.operationId, p_expected_updated_at: body.expectedUpdatedAt,
             p_items: body.items, p_reason: body.reason },
         identities: { requestId: request.params.id },
-        validateResult: (data) => requestResult(data) && Array.isArray(data.incidents),
+        validateResult: (data) => incidentResult(data, body.items, true),
     });
 }
 

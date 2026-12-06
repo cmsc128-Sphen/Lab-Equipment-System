@@ -101,20 +101,26 @@ export function handoverIntent(record, values, notes, operationId = crypto.rando
 function validateIntent(intent) {
     const body = intent?.payload
 
-    if (!['inspection', 'handover', 'chemical'].includes(intent?.kind) || !uuid.test(intent.targetId ?? '') || !uuid.test(intent.requestId ?? '')
+    const investigation = ['missing', 'loss'].includes(intent?.kind)
+
+    const note = intent?.kind === 'loss' ? body?.reason : body?.notes
+
+    if (!['inspection', 'handover', 'chemical', 'missing', 'loss'].includes(intent?.kind) || !uuid.test(intent.targetId ?? '') || !uuid.test(intent.requestId ?? '')
         || (intent.kind !== 'inspection' && intent.targetId !== intent.requestId)
         || typeof intent.reference !== 'string' || !uuid.test(body?.operationId ?? '')
         || typeof body.expectedUpdatedAt !== 'string' || !Number.isFinite(Date.parse(body.expectedUpdatedAt))
-        || typeof body.notes !== 'string' || body.notes.length > 2000
+        || typeof note !== 'string' || note.length > 2000 || (intent.kind === 'loss' && !note.trim())
         || !Array.isArray(body.items) || !body.items.length || body.items.length > 100) throw new Error('Saved return operation is invalid. Check its outcome before discarding it.')
 
-    const idKey = intent.kind === 'inspection' ? 'returnItemId' : 'requestItemId'
+    const idKey = intent.kind === 'inspection' ? 'returnItemId' : intent.kind === 'loss' ? 'missingIncidentId' : 'requestItemId'
 
-    const fields = intent.kind === 'inspection' ? ['good', 'damaged', 'notReceived'] : intent.kind === 'handover' ? ['good', 'damaged'] : ['used', 'discarded']
+    const fields = investigation ? ['quantity'] : intent.kind === 'inspection' ? ['good', 'damaged', 'notReceived'] : intent.kind === 'handover' ? ['good', 'damaged'] : ['used', 'discarded']
 
     if (new Set(body.items.map((line) => line[idKey])).size !== body.items.length
-        || body.items.some((line) => !uuid.test(line[idKey] ?? '') || typeof line.notes !== 'string' || line.notes.length > 2000
-            || fields.some((field) => !Number.isSafeInteger(line[field]) || line[field] < 0))) throw new Error('Saved return quantities are invalid.')
+        || body.items.some((line) => !uuid.test(line[idKey] ?? '')
+            || (intent.kind !== 'loss' && (typeof line.notes !== 'string' || line.notes.length > 2000))
+            || (intent.kind === 'missing' && !line.notes?.trim())
+            || fields.some((field) => !Number.isSafeInteger(line[field]) || line[field] < (investigation ? 1 : 0)))) throw new Error('Saved return quantities are invalid.')
 }
 
 export function readReturnOperations(accountId, storage = globalThis.localStorage) {
@@ -173,7 +179,7 @@ export async function sendReturnOperation(intent, { getAccessToken, signal, fetc
     signal?.throwIfAborted()
 
     const endpoint = intent.kind === 'inspection' ? `/returns/${intent.targetId}/inspection`
-        : `/bookings/${intent.targetId}/${intent.kind === 'handover' ? 'returns' : 'chemical-usage'}`
+        : `/bookings/${intent.targetId}/${{ handover: 'returns', chemical: 'chemical-usage', missing: 'missing', loss: 'loss' }[intent.kind]}`
 
     let response
 
@@ -191,6 +197,7 @@ export async function sendReturnOperation(intent, { getAccessToken, signal, fetc
     if (!response.ok) {
         const definitive = [400, 403, 404, 409].includes(response.status)
             && ['LIFECYCLE_STALE', 'LIFECYCLE_INVALID', 'LIFECYCLE_QUANTITY', 'LIFECYCLE_STATE', 'LIFECYCLE_FORBIDDEN', 'LIFECYCLE_NOT_FOUND'].includes(body?.error?.code)
+            && !(['missing', 'loss'].includes(intent.kind) && response.status === 403)
 
         throw Object.assign(new Error(body?.error?.message || 'Unable to confirm the saved change. Check the original operation.'), { code: body?.error?.code, definitive })
     }
@@ -202,7 +209,11 @@ export async function sendReturnOperation(intent, { getAccessToken, signal, fetc
         || !['claimed', 'return_pending', 'closed'].includes(result.bookingStatus)
         || (intent.kind === 'inspection' && (result.returnId !== intent.targetId || result.status !== 'inspected'))
         || (intent.kind === 'handover' && (!uuid.test(result.returnId ?? '') || !uuid.test(result.inspectionId ?? '') || result.status !== 'inspected'))
-        || (intent.kind === 'chemical' && !Array.isArray(result.usages))) throw new Error('The save response could not be confirmed. Check the original operation.')
+        || (intent.kind === 'chemical' && !Array.isArray(result.usages))
+        || (['missing', 'loss'].includes(intent.kind) && (!Array.isArray(result.incidents) || result.incidents.length !== intent.payload.items.length
+            || new Set(result.incidents.map((line) => line.incidentId)).size !== result.incidents.length
+            || result.incidents.some((line) => !uuid.test(line.incidentId ?? '') || !Number.isSafeInteger(line.unresolvedQuantity) || line.unresolvedQuantity < 0
+                || (intent.kind === 'loss' && !intent.payload.items.some((item) => item.missingIncidentId === line.incidentId)))))) throw new Error('The save response could not be confirmed. Check the original operation.')
 
     return result
 }

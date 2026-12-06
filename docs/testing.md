@@ -87,3 +87,19 @@ before GitHub can run it; branch-protection settings are configured separately.
 The current review and remaining limitations are recorded in
 [main2-review.md](main2-review.md). Passing checks do not imply those open issues
 or unfinished checkout/return workflows are implemented.
+
+## Investigation and worker coverage
+
+S4-30 adds `missingEquipment.test.js`, `server/test/missing.test.js` and
+`database/tests/missing-equipment.sql`, with page scenarios in
+`staff-history.spec.js`. They cover authorized incident history, explicit flags,
+admin-only loss, exact saved-operation replay, stale/over-quantity guards, stock
+balances, found resolution and owner/staff views. The existing PostgreSQL
+concurrency command covers found-return versus loss races.
+
+S4-35 adds worker batch/shutdown scenarios to `notifications.test.js` and
+`server/test/shutdown.test.js`. The one-shot CLI is tested only with sending
+disabled or invalid configuration. These checks never dispatch live mail.
+Actual `npm --prefix server run email:dispatch` with enabled credentials is an
+operational send command, not an automated test. See
+[notification-dispatch.md](notification-dispatch.md) for production acceptance.

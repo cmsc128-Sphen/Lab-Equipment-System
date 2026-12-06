@@ -16,6 +16,8 @@ import { RecordFields, RecordItems, StaffStatus, StaffReadError, HistoryPaginati
 
 import './staffHistory.css'
 
+import MissingEquipment from '../components/MissingEquipment.jsx'
+
 const client = createStaffHistoryClient({ getAccessToken: getIdToken })
 
 function savedOperations(accountId) {
@@ -172,7 +174,7 @@ function ChemicalForm({ record, blocked, onSave }) {
     </form>
 }
 
-function ReturnWorkspace({ accountId, onSignIn }) {
+function ReturnWorkspace({ accountId, role, onSignIn }) {
     const [params, setParams] = useSearchParams()
 
     const [search, setSearch] = useState('')
@@ -280,7 +282,9 @@ function ReturnWorkspace({ accountId, onSignIn }) {
             try {
                 clearReturnOperation(accountId, key)
 
-                setNotice({ role: 'status', message: `${intent.reference}: ${intent.kind === 'chemical' ? 'chemical usage' : 'inspection'} saved. Booking state: ${result.bookingStatus}.` })
+                const label = { chemical: 'chemical usage', missing: 'missing flag', loss: 'loss resolution' }[intent.kind] ?? 'inspection'
+
+                setNotice({ role: 'status', message: `${intent.reference}: ${label} saved. Booking state: ${result.bookingStatus}.` })
             } catch {
                 setNotice({ role: 'alert', message: 'Save confirmed, but the browser could not clear its recovery copy. Checking the same operation again is safe.' })
             }
@@ -326,7 +330,7 @@ function ReturnWorkspace({ accountId, onSignIn }) {
     }
 
     function discard(key) {
-        if (saving || !window.confirm('Discard this saved check? This does not undo a saved inspection or chemical usage. Review the current record before starting another save.')) return
+        if (saving || !window.confirm('Discard this saved check? This does not undo any saved return, investigation, loss resolution or chemical usage. Review the current record before starting another save.')) return
 
         try {
             clearReturnOperation(accountId, key)
@@ -382,6 +386,7 @@ function ReturnWorkspace({ accountId, onSignIn }) {
                     <RecordFields record={record} />
                     <InspectionForm key={`inspection:${record.id}:${record.updatedAt}`} record={record} blocked={blocked} onSave={save} />
                     <ChemicalForm key={`chemical:${record.id}:${record.updatedAt}`} record={record} blocked={blocked} onSave={save} />
+                    <MissingEquipment key={`missing:${record.id}:${record.updatedAt}`} record={record} role={role} blocked={blocked} onSave={save} />
                     <Link className="staff-history-button" to={`/staff/records/${record.id}`}>View booking record</Link>
                 </>}
             </section>
@@ -399,5 +404,5 @@ export default function StaffReturnsPage() {
     }
 
     return <>{error && <p role="alert">{error}<button type="button" onClick={signIn}>Sign in again</button></p>}
-        <ReturnWorkspace key={`${profile.id}:${session?.access_token}`} accountId={profile.id} onSignIn={signIn} /></>
+        <ReturnWorkspace key={`${profile.id}:${session?.access_token}`} accountId={profile.id} role={profile.role} onSignIn={signIn} /></>
 }
