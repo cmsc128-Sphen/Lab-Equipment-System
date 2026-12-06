@@ -7,6 +7,8 @@ const decisionErrors = {
     BOOKING_INVALID: [400, 'Check the decision and item quantities.'],
     BOOKING_REASON_REQUIRED: [400, 'Enter a reason for disapproval.'],
     BOOKING_ALLOCATION_REQUIRED: [400, 'Allocate at least one item before approving.'],
+    RATION_LIMIT_EXCEEDED: [409, 'An allocation exceeds the item ration limit. Refresh and revalidate it.'],
+    RATION_POLICY_CHANGED: [409, 'The ration policy changed. Refresh and revalidate this pending request.'],
 };
 
 const submissionErrors = {
@@ -18,6 +20,8 @@ const submissionErrors = {
     BOOKING_ITEMS_INVALID: [400, 'Check your items: each needs a valid quantity and may only appear once.'],
     BOOKING_ITEM_UNAVAILABLE: [409, 'An item is no longer available. Reload the page to update your request.'],
     BOOKING_STOCK_EXCEEDED: [409, 'An item no longer has enough stock. Reload the page and lower the quantity.'],
+    RATION_LIMIT_EXCEEDED: [409, 'This quantity exceeds the item ration limit. Lower the quantity and try again.'],
+    RATION_POLICY_CHANGED: [409, 'The ration policy changed. Refresh the item and revalidate this pending request.'],
     BOOKING_SUBMISSION_CONFLICT: [409, 'This submission key was already used for a different request. Keep the same key for an unchanged retry; use a new key for a new draft.'],
 };
 
@@ -30,6 +34,8 @@ const revisionErrors = {
     BOOKING_ITEMS_INVALID: submissionErrors.BOOKING_ITEMS_INVALID,
     BOOKING_ITEM_UNAVAILABLE: submissionErrors.BOOKING_ITEM_UNAVAILABLE,
     BOOKING_STOCK_EXCEEDED: submissionErrors.BOOKING_STOCK_EXCEEDED,
+    RATION_LIMIT_EXCEEDED: submissionErrors.RATION_LIMIT_EXCEEDED,
+    RATION_POLICY_CHANGED: submissionErrors.RATION_POLICY_CHANGED,
     BOOKING_NOT_FOUND: [404, 'Request not found.'],
     BOOKING_NOT_EDITABLE: [409, 'Lab staff have already reviewed this request, so it can no longer be changed. Your changes were not saved.'],
     BOOKING_EDIT_STALE: [409, 'This request changed after you opened it. Review the saved details, then save your changes again.'],

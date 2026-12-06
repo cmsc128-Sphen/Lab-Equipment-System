@@ -5,7 +5,8 @@ const { uuidPattern, validTimestamp } = require('../contracts/validation');
 async function editItemDetails(request, response) {
     const { id } = request.params;
     const body = request.body ?? {};
-    const editable = ['name', 'specification', 'location', 'lowStockThreshold', 'tags', 'reason', 'operationId', 'expectedUpdatedAt'];
+    const editable = ['name', 'specification', 'location', 'lowStockThreshold', 'tags', 'rationed', 'rationLimit',
+        'rationExplanation', 'reason', 'operationId', 'expectedUpdatedAt'];
 
     if (typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some((key) => !editable.includes(key))) {
         return response.status(400).json({
@@ -16,10 +17,12 @@ async function editItemDetails(request, response) {
         });
     }
 
-    const { name, specification, location, lowStockThreshold, tags, reason, operationId, expectedUpdatedAt } = body;
+    const { name, specification, location, lowStockThreshold, tags, rationed, rationLimit,
+        rationExplanation, reason, operationId, expectedUpdatedAt } = body;
     const stringOrAbsent = (value, max) => value === undefined || (typeof value === 'string' && value.trim().length <= max);
     const hasEditableField = name !== undefined || specification !== undefined || location !== undefined
-        || lowStockThreshold !== undefined || tags !== undefined;
+        || lowStockThreshold !== undefined || tags !== undefined || rationed !== undefined
+        || rationLimit !== undefined || rationExplanation !== undefined;
     const valid = uuidPattern.test(id) && typeof operationId === 'string' && uuidPattern.test(operationId)
         && validTimestamp(expectedUpdatedAt) && hasEditableField
         && (name === undefined || (typeof name === 'string' && name.trim().length >= 1 && name.trim().length <= 200))
@@ -27,6 +30,11 @@ async function editItemDetails(request, response) {
         && (lowStockThreshold === undefined || (Number.isSafeInteger(lowStockThreshold) && lowStockThreshold >= 0))
         && (tags === undefined || (Array.isArray(tags) && tags.length <= 20
             && tags.every((tag) => typeof tag === 'string' && tag.trim().length > 0)))
+        && (rationed === undefined || typeof rationed === 'boolean')
+        && (rationLimit === undefined || rationLimit === null
+            || (Number.isSafeInteger(rationLimit) && rationLimit >= 1))
+        && (rationExplanation === undefined || (typeof rationExplanation === 'string'
+            && rationExplanation.trim().length <= 1000))
         && (reason === undefined || (typeof reason === 'string' && reason.length <= 2000));
 
     if (!valid) {
@@ -47,6 +55,9 @@ async function editItemDetails(request, response) {
             p_location: location === undefined ? null : location.trim(),
             p_low_stock_threshold: lowStockThreshold ?? null,
             p_tags: tags === undefined ? null : tags.map((tag) => tag.trim()),
+            p_rationed: rationed === undefined ? null : rationed,
+            p_ration_limit: rationLimit === undefined ? null : rationLimit,
+            p_ration_explanation: rationExplanation === undefined ? null : rationExplanation.trim(),
             p_reason: typeof reason === 'string' && reason.trim() ? reason.trim() : null,
             p_operation_id: operationId,
         }).abortSignal(AbortSignal.timeout(15000));
@@ -78,6 +89,10 @@ async function editItemDetails(request, response) {
                 ITEM_EDIT_INVALID: [400, 'INVALID_EDIT', 'Check the item details, saved version and operation key.'],
                 ITEM_EDIT_NO_CHANGES: [400, 'NO_CHANGES', 'No details were changed.'],
                 WHOLE_PIECES_ONLY: [400, 'WHOLE_PIECES_ONLY', 'Use whole pieces for the low-stock threshold.'],
+                RATION_LIMIT_INVALID: [400, 'RATION_LIMIT_INVALID', 'Use whole pieces for a piece limit and a positive cap.'],
+                RATION_NOTE_REQUIRED: [400, 'RATION_NOTE_REQUIRED', 'Provide a student-visible explanation for rationed items.'],
+                RATION_LIMIT_EXCEEDED: [409, 'RATION_LIMIT_EXCEEDED', 'The ration limit conflicts with this request.'],
+                RATION_POLICY_CHANGED: [409, 'RATION_POLICY_CHANGED', 'The ration policy changed. Refresh and revalidate pending requests.'],
                 OPERATION_ID_REUSED: [409, 'OPERATION_ID_REUSED', 'This operation key belongs to another change. Reconcile it before continuing.'],
             };
 

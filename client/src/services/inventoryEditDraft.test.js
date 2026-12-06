@@ -10,6 +10,9 @@ const draft = {
     expectedUpdatedAt: '2026-12-05T00:00:00Z',
     name: 'Updated beaker',
     tags: ['glassware'],
+    rationed: true,
+    rationLimit: 200,
+    rationExplanation: 'Limit requests to two pieces.',
 }
 
 function storage() {
@@ -61,5 +64,6 @@ test('blocked storage, corrupted copies and stock fields cannot masquerade as du
 
     assert.throws(() => readEditDraft('staff', draft.id, { getItem: () => '{' }))
     assert.throws(() => saveEditDraft('staff', { ...draft, available: 500 }, storage()), /unreadable/)
+    assert.throws(() => saveEditDraft('staff', { ...draft, rationLimit: 1.5 }, storage()), /unreadable/)
     assert.throws(() => saveEditDraft('', draft, storage()), /Sign in/)
 })

@@ -1,7 +1,8 @@
 # Inventory operation auditing
 
-This backend work supports S4-20/21/22/23/24/25/29. Ethan owns the Figma
-inventory frontend integration. No frontend files are changed by this work.
+This work supports S4-20/21/22/23/24/25/29. The staff inventory UI reuses the
+guarded lifecycle APIs documented here; it does not write inventory tables or
+audit entries directly.
 
 ## Recorded operations
 
@@ -27,6 +28,9 @@ it does not replace them. Booking allocation, checkout, returns and loss remain
 in their existing lifecycle histories. A repair or creation's stock movement
 does not produce a second management event. Retries returning a saved receipt
 produce no new event. A failed audit insert rolls back its parent mutation.
+Concurrent item-edit retries serialize their actor/operation key before locking
+an item, so identical retries resolve to one saved receipt rather than racing
+the unique audit key.
 
 Audit capture starts when this migration is applied. It does not backfill old
 events or invent historical creation actors/reasons. Earlier evidence remains
@@ -87,21 +91,34 @@ Use the shared lifecycle responses: `LIFECYCLE_INVALID` (400),
 unchanged state or conflicting operation intent (409). An unknown outcome
 returns `503 CATALOGUE_STATE_UNCERTAIN`.
 
-## Frontend handoff
+## Rationing API
 
-1. Preview the action and require its reason; generate one operation ID.
-2. Persist the exact account/item-scoped intent before sending, including the
-   saved version. Lock mutation fields during an unresolved save.
-3. On an unknown outcome or expired session, restore that same intent after
-   login/reload and retry without changing the key or version.
-4. On a confirmed receipt, refresh the item and audit history. A replay receipt
-   describes the original operation; read the item to learn its current state.
-5. On a definitive stale rejection, show the current saved item and require
-   deliberate review before issuing a new operation. Cancel sends no request.
+`PATCH /api/admin/inventory/:id/rationing` accepts
+`{operationId,expectedUpdatedAt,isRationed,rationLimit,rationNote,reason}`.
+The cap is an integer in stored hundredths (`100` is one displayed unit) or
+`null` for no cap. Enabled policies require a student-visible note; disabled
+policies clear both cap and note. Whole-piece and chemical precision are
+validated by the staff UI and guarded server contract.
 
-Repair/disposal must still use the incident-resolution API, and rationing must
-use its existing policy API. Audit entries do not replace the incident/version
-read contract needed by S4-29. Category editing remains outside S4-22's whitelist.
+## Staff UI and recovery
+
+`client/src/admin/AdminInventoryPage.jsx` provides the rationing and
+retire/reactivate confirmation dialogs. Both require a reason and preview the
+result. Rationing is kept separate from stock availability; retiring blocks
+new selection without changing stock, allocations or history, and
+reactivation does not restore damaged stock.
+
+Before sending, the UI stores the exact operation key, expected item version
+and payload in account/item/operation-scoped browser storage. An unknown result
+locks the form and allows only an exact retry; cancel sends no request. A
+confirmed receipt refreshes the item and latest 20 audit events. The detail
+view shows event, actor, reason and timestamp; audit read failures remain
+visible with a retry action. New details edits use the details endpoint and
+leave rationing to the dedicated lifecycle route.
+
+Repair/disposal still use the incident-resolution API. Audit entries do not
+replace the incident/version read contract needed by S4-29. Category editing
+remains outside S4-22's whitelist.
 
 ## Migration and verification
 
@@ -115,5 +132,7 @@ policy snapshots, repair/disposal, immutable evidence, rollback after audit
 failure, verified-role reads, retirement/replay/stale handling and stock
 preservation. API tests cover pagination/filtering, role denial, validation,
 safe read failures and matching retirement receipts. Separate PostgreSQL
-sessions cover concurrent retry and competing staff transitions. These tests
-do not prove hosted JWT/deployment configuration or frontend integration.
+sessions cover concurrent retry and competing staff transitions. Frontend
+browser checks use mocked API responses; neither those checks nor this branch
+update prove hosted JWT/deployment configuration, live RLS behavior, or
+teammate review and integration evidence.

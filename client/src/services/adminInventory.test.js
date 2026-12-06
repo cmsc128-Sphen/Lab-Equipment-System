@@ -84,6 +84,101 @@ test('item edits cannot accept a receipt from another operation or an incomplete
     }
 })
 
+test('rationing mutation uses its guarded route and retries the exact policy operation', async () => {
+    const calls = []
+    const payload = {
+        id: '10000000-0000-4000-8000-000000000001',
+        operationId: '20000000-0000-4000-8000-000000000001',
+        expectedUpdatedAt: '2026-12-01T00:00:00Z',
+        isRationed: true,
+        rationLimit: 200,
+        rationNote: 'Two pieces per request.',
+        reason: 'Protect remaining stock',
+    }
+    const client = createAdminInventoryClient({ getAccessToken: async () => 'staff',
+        fetchImpl: async (url, options) => {
+            calls.push({ url, options, body: JSON.parse(options.body) })
+            if (calls.length === 1) throw new Error('Lost response')
+            return Response.json({ ok: true, result: {
+                itemId: payload.id,
+                operationId: payload.operationId,
+                updatedAt: '2026-12-01T00:01:00Z',
+                replayed: true,
+                policy: { isRationed: true, rationLimit: 200, rationNote: payload.rationNote },
+            } })
+        },
+    })
+
+    await assert.rejects(client.setRationing(payload), { code: 'RATIONING_UNCERTAIN' })
+    await client.setRationing(payload)
+
+    assert.equal(calls[0].url, `/api/admin/inventory/${payload.id}/rationing`)
+    assert.equal(calls[0].options.method, 'PATCH')
+    assert.equal(calls[0].options.headers.Authorization, 'Bearer staff')
+    assert.deepEqual(calls[0].body, {
+        operationId: payload.operationId,
+        expectedUpdatedAt: payload.expectedUpdatedAt,
+        isRationed: true,
+        rationLimit: 200,
+        rationNote: payload.rationNote,
+        reason: payload.reason,
+    })
+    assert.deepEqual(calls[0].body, calls[1].body)
+})
+
+test('catalogue-state mutation validates its operation receipt and exposes the audit reader', async () => {
+    const calls = []
+    const itemId = '10000000-0000-4000-8000-000000000001'
+    const operationId = '20000000-0000-4000-8000-000000000001'
+    const client = createAdminInventoryClient({ getAccessToken: async () => 'staff',
+        fetchImpl: async (url, options) => {
+            calls.push({ url, options })
+            if (url.endsWith('/active')) {
+                return Response.json({ ok: true, result: {
+                    itemId, operationId, updatedAt: '2026-12-01T00:01:00Z',
+                    isActive: false, auditId: '30000000-0000-4000-8000-000000000001', replayed: false,
+                } })
+            }
+            return Response.json({
+                entries: [{
+                    id: '30000000-0000-4000-8000-000000000001',
+                    item_id: itemId,
+                    action: 'retired',
+                    actor_name: 'Staff User',
+                    reason: 'Removed from service',
+                    created_at: '2026-12-01T00:01:00Z',
+                }],
+                total: 1, page: 1, limit: 20, truncated: false,
+            })
+        },
+    })
+
+    const result = await client.setActive({
+        id: itemId, operationId, expectedUpdatedAt: '2026-12-01T00:00:00Z',
+        isActive: false, reason: 'Removed from service',
+    })
+    const audit = await client.loadAudit(itemId)
+
+    assert.equal(result.auditId, '30000000-0000-4000-8000-000000000001')
+    assert.equal(calls[0].url, `/api/admin/inventory/${itemId}/active`)
+    assert.equal(calls[1].url, `/api/admin/inventory/${itemId}/audit?page=1&limit=20`)
+    assert.equal(audit.entries[0].action, 'retired')
+})
+
+test('rationing mutation rejects incomplete receipts as uncertain', async () => {
+    const client = createAdminInventoryClient({ getAccessToken: async () => 'staff',
+        fetchImpl: async () => Response.json({ ok: true, result: {
+            itemId: 'item', operationId: 'operation', updatedAt: 'invalid', replayed: false,
+            policy: { isRationed: true, rationLimit: null, rationNote: 'Explain policy' },
+        } }),
+    })
+
+    await assert.rejects(client.setRationing({
+        id: 'item', operationId: 'operation', expectedUpdatedAt: '2026-12-01T00:00:00Z',
+        isRationed: true, rationLimit: null, rationNote: 'Explain policy', reason: 'Policy',
+    }), { code: 'RATIONING_UNCERTAIN' })
+})
+
 test('staff catalogue fetches later pages before returning searchable items', async () => {
     const calls = []
 

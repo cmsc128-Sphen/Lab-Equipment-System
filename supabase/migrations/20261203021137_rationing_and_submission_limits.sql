@@ -1,15 +1,86 @@
 -- S4-08/S4-09: trusted submission quotas and item rationing. No hosted data reset.
 begin;
 
-alter table public.items add column is_rationed boolean not null default false,
-    add column ration_limit bigint,
-    add column ration_note text not null default '',
-    add constraint item_ration_policy_check check (
-        length(ration_note) <= 500 and
-        ((not is_rationed and ration_limit is null and ration_note = '') or
-            (is_rationed and length(trim(ration_note)) > 0 and
-                (ration_limit is null or (ration_limit between 1 and 9007199254740991 and (unit <> 'pcs' or ration_limit % 100 = 0)))))
-    );
+alter table public.items add column if not exists is_rationed boolean not null default false,
+    add column if not exists ration_limit bigint,
+    add column if not exists ration_note text not null default '',
+    add column if not exists ration_policy_version bigint not null default 0;
+
+do $$
+begin
+    if exists (
+        select 1 from information_schema.columns
+        where table_schema='public' and table_name='items' and column_name='rationed'
+    ) and exists (
+        select 1 from information_schema.columns
+        where table_schema='public' and table_name='items' and column_name='ration_explanation'
+    ) then
+        execute 'update public.items set is_rationed=rationed, ration_limit=case when rationed then ration_limit else null end, ration_note=case when rationed then coalesce(ration_explanation, '''') else '''' end';
+    end if;
+
+    if not exists (
+        select 1 from pg_constraint
+        where conrelid='public.items'::regclass and conname='item_ration_policy_check'
+    ) then
+        alter table public.items add constraint item_ration_policy_check check (
+            length(ration_note) <= 1000 and
+            ((not is_rationed and ration_limit is null and ration_note = '') or
+                (is_rationed and
+                    (ration_limit is null or (ration_limit between 1 and 9007199254740991
+                        and (unit <> 'pcs' or ration_limit % 100 = 0)))))
+        );
+    end if;
+end;
+$$;
+
+create or replace function les_private.sync_rationing_policy_columns() returns trigger
+language plpgsql security invoker set search_path = '' as $$
+declare
+    old_row jsonb := to_jsonb(old);
+    new_row jsonb := to_jsonb(new);
+    legacy_policy_changed boolean;
+    canonical_policy_changed boolean;
+begin
+    legacy_policy_changed := new_row -> 'rationed' is distinct from old_row -> 'rationed'
+        or new_row -> 'ration_explanation' is distinct from old_row -> 'ration_explanation';
+    canonical_policy_changed := new.is_rationed is distinct from old.is_rationed
+        or new.ration_note is distinct from old.ration_note;
+
+    if legacy_policy_changed and not canonical_policy_changed then
+        new.is_rationed := coalesce((new_row ->> 'rationed')::boolean, false);
+        new.ration_note := coalesce(new_row ->> 'ration_explanation', '');
+    elsif canonical_policy_changed then
+        new := jsonb_populate_record(new, jsonb_build_object(
+            'rationed', new.is_rationed, 'ration_explanation', new.ration_note));
+    end if;
+
+    if (legacy_policy_changed or canonical_policy_changed
+        or new.ration_limit is distinct from old.ration_limit)
+        and new.ration_policy_version is not distinct from old.ration_policy_version then
+        new.ration_policy_version := old.ration_policy_version + 1;
+    end if;
+
+    return new;
+end;
+$$;
+
+do $$
+begin
+    if exists (
+        select 1 from information_schema.columns
+        where table_schema='public' and table_name='items' and column_name='rationed'
+    ) and exists (
+        select 1 from information_schema.columns
+        where table_schema='public' and table_name='items' and column_name='ration_explanation'
+    ) then
+        drop trigger if exists items_sync_rationing_policy_columns on public.items;
+        create trigger items_sync_rationing_policy_columns
+            before update of is_rationed, ration_note, rationed, ration_explanation, ration_limit
+            on public.items for each row
+            execute function les_private.sync_rationing_policy_columns();
+    end if;
+end;
+$$;
 
 create table public.inventory_policy_changes (
     id uuid primary key default gen_random_uuid(),
@@ -115,7 +186,7 @@ declare
 begin
     actor := les_private.lifecycle_actor();
     perform les_private.operation_input(p_operation_id, p_expected_updated_at, p_reason);
-    if p_is_rationed is null or p_ration_note is null or length(p_ration_note) > 500 or length(trim(p_reason)) = 0
+    if p_is_rationed is null or p_ration_note is null or length(p_ration_note) > 1000 or length(trim(p_reason)) = 0
         or (not p_is_rationed and (p_ration_limit is not null or trim(p_ration_note) <> ''))
         or (p_is_rationed and length(trim(p_ration_note)) = 0) then raise exception 'LIFECYCLE_INVALID'; end if;
 
@@ -135,7 +206,9 @@ begin
     policy := jsonb_build_object('isRationed', p_is_rationed, 'rationLimit', p_ration_limit, 'rationNote', trim(p_ration_note));
     if previous = policy then raise exception 'LIFECYCLE_STATE'; end if;
 
-    update public.items set is_rationed = p_is_rationed, ration_limit = p_ration_limit, ration_note = trim(p_ration_note)
+    update public.items set is_rationed = p_is_rationed, ration_limit = p_ration_limit,
+        ration_note = trim(p_ration_note),
+        ration_policy_version = ration_policy_version + 1
     where id = stock.id returning * into stock;
     insert into public.inventory_policy_changes(item_id, actor_id, operation_id, before_policy, after_policy, reason)
     values(stock.id, actor.id, p_operation_id, previous, policy, trim(p_reason));

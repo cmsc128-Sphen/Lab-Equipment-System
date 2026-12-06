@@ -1,6 +1,7 @@
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-const fields = ['id', 'operationId', 'expectedUpdatedAt', 'name', 'specification', 'location', 'lowStockThreshold', 'tags', 'reason']
+const fields = ['id', 'operationId', 'expectedUpdatedAt', 'name', 'specification', 'location',
+    'lowStockThreshold', 'tags', 'rationed', 'rationLimit', 'rationExplanation', 'reason']
 
 function key(accountId, itemId) {
     if (!accountId) throw new Error('Sign in before editing inventory.')
@@ -15,7 +16,12 @@ function validate(draft, itemId) {
         || !['name', 'specification', 'location', 'lowStockThreshold', 'tags'].some((field) => Object.hasOwn(draft, field))
         || ['name', 'specification', 'location', 'reason'].some((field) => draft[field] !== undefined && typeof draft[field] !== 'string')
         || (draft.lowStockThreshold !== undefined && (!Number.isSafeInteger(draft.lowStockThreshold) || draft.lowStockThreshold < 0))
-        || (draft.tags !== undefined && (!Array.isArray(draft.tags) || draft.tags.length > 20 || draft.tags.some((tag) => typeof tag !== 'string' || !tag.trim())))) {
+        || (draft.tags !== undefined && (!Array.isArray(draft.tags) || draft.tags.length > 20 || draft.tags.some((tag) => typeof tag !== 'string' || !tag.trim())))
+        || (draft.rationed !== undefined && typeof draft.rationed !== 'boolean')
+        || (draft.rationLimit !== undefined && draft.rationLimit !== null
+            && (!Number.isSafeInteger(draft.rationLimit) || draft.rationLimit < 1))
+        || (draft.rationExplanation !== undefined && (typeof draft.rationExplanation !== 'string'
+            || draft.rationExplanation.trim().length > 1000))) {
         throw new Error('Saved item edit is unreadable. Review its outcome before discarding it.')
     }
 }
