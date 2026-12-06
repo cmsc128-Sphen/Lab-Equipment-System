@@ -7,6 +7,7 @@
 //   }
 // If the real field names differ, change ONLY normalizeAdminItem below.
 const defaultEndpoint = '/api/admin/inventory'
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 function bucket(raw, value, label) {
   const amount = Number(value ?? 0)
@@ -60,6 +61,49 @@ export function createAdminInventoryClient({
   fetchImpl = (...args) => globalThis.fetch(...args),
   endpoint = defaultEndpoint,
 } = {}) {
+  async function mutateLifecycle({ id, action, payload, signal, uncertainCode, validateResult }) {
+    const token = await getAccessToken()
+    if (!token) throw new Error('You must be signed in to manage inventory policies.')
+
+    let response
+
+    try {
+      response = await fetchImpl(`${endpoint}/${encodeURIComponent(id)}/${action}`, {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(payload),
+        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(20000)]) : AbortSignal.timeout(20000),
+      })
+    } catch {
+      throw Object.assign(new Error('The saved result is unknown. Retry this same operation to confirm it safely.'), {
+        code: uncertainCode,
+      })
+    }
+
+    const body = await response.json().catch(() => ({}))
+
+    if (!response.ok) {
+      const error = new Error(body?.error?.message ?? `Failed to save inventory policy (${response.status}).`)
+      error.code = body?.error?.code ?? ''
+      error.status = response.status
+      throw error
+    }
+
+    const result = body?.result
+    if (body?.ok !== true || result?.itemId !== id || result?.operationId !== payload.operationId
+      || typeof result.updatedAt !== 'string' || !Number.isFinite(Date.parse(result.updatedAt))
+      || typeof result.replayed !== 'boolean' || !validateResult(result)) {
+      throw Object.assign(new Error('The saved result is unknown. Retry this same operation to confirm it safely.'), {
+        code: uncertainCode,
+      })
+    }
+
+    return result
+  }
+
   return {
     async load({ signal } = {}) {
       const token = await getAccessToken()
@@ -190,6 +234,60 @@ export function createAdminInventoryClient({
         || typeof body.result.updatedAt !== 'string' || !Number.isFinite(Date.parse(body.result.updatedAt))
         || typeof body.result.replayed !== 'boolean') {
         throw Object.assign(new Error('The edit outcome is unknown. Retry this same change to confirm it safely.'), { code: 'EDIT_UNCERTAIN' })
+      }
+
+      return body
+    },
+
+    async setRationing({ id, operationId, expectedUpdatedAt, isRationed, rationLimit, rationNote, reason, signal } = {}) {
+      return mutateLifecycle({
+        id,
+        action: 'rationing',
+        payload: { operationId, expectedUpdatedAt, isRationed, rationLimit, rationNote, reason },
+        signal,
+        uncertainCode: 'RATIONING_UNCERTAIN',
+        validateResult: (result) => result.policy?.isRationed === isRationed
+          && result.policy.rationLimit === rationLimit && result.policy.rationNote === rationNote,
+      })
+    },
+
+    async setActive({ id, operationId, expectedUpdatedAt, isActive, reason, signal } = {}) {
+      return mutateLifecycle({
+        id,
+        action: 'active',
+        payload: { operationId, expectedUpdatedAt, isActive, reason },
+        signal,
+        uncertainCode: 'CATALOGUE_STATE_UNCERTAIN',
+        validateResult: (result) => result.isActive === isActive && uuidPattern.test(result.auditId ?? ''),
+      })
+    },
+
+    async loadAudit(id, { signal } = {}) {
+      const token = await getAccessToken()
+      if (!token) throw new Error('You must be signed in to load inventory history.')
+
+      const response = await fetchImpl(`${endpoint}/${encodeURIComponent(id)}/audit?page=1&limit=20`, {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: 'no-store',
+        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15000)]) : AbortSignal.timeout(15000),
+      })
+      const body = await response.json().catch(() => ({}))
+
+      if (!response.ok) {
+        const error = new Error(body?.error?.message ?? `Failed to load inventory history (${response.status}).`)
+        error.code = body?.error?.code ?? ''
+        error.status = response.status
+        throw error
+      }
+
+      if (!Array.isArray(body.entries) || body.entries.length > 20 || body.page !== 1 || body.limit !== 20
+        || !Number.isSafeInteger(body.total) || body.total < body.entries.length
+        || typeof body.truncated !== 'boolean'
+        || body.entries.some((entry) => entry.item_id !== id || !uuidPattern.test(entry.id ?? '')
+          || typeof entry.action !== 'string' || typeof entry.actor_name !== 'string'
+          || typeof entry.reason !== 'string' || typeof entry.created_at !== 'string'
+          || !Number.isFinite(Date.parse(entry.created_at)))) {
+        throw new Error('Inventory history could not be verified. Refresh and retry.')
       }
 
       return body
