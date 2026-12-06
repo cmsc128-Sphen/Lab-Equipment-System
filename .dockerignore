@@ -1,0 +1,15 @@
+.git
+**/node_modules
+**/.env
+**/.env.*
+**/.dev.vars*
+**/.wrangler
+**/test
+**/tests
+client
+docs
+test-results
+playwright-report
+*.log
+**/*service-account*.json
+**/*firebase-adminsdk*.json

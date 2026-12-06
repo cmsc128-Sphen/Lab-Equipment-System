@@ -2,17 +2,26 @@
   "name": "lab-equipment-system-checks",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22.12.0" },
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "scripts": {
-    "test": "npm run test:client && npm run test:server && npm run test:db",
+    "test": "npm run test:client && npm run test:server && npm run test:db && npm run check:hosting",
     "test:client": "node scripts/test-client.mjs",
     "test:server": "npm --prefix server test",
     "test:db": "node --test tests/database/schema.test.mjs",
     "test:browser": "playwright test",
     "lint": "npm --prefix client run lint",
     "build": "npm --prefix client run build",
-    "check": "npm test && npm run lint && npm run build && npm run test:browser",
-    "test:concurrency": "node scripts/test-concurrency.mjs"
+    "check": "npm test && npm run lint && npm run build && npm run check:hosting-runtime && npm run test:browser",
+    "test:concurrency": "node scripts/test-concurrency.mjs",
+    "dev:client": "npm --prefix client run dev",
+    "dev:server": "npm --prefix server run dev",
+    "start": "npm --prefix server start",
+    "preview:web": "npm --prefix client run preview:web",
+    "deploy:web": "npm --prefix client run deploy:web",
+    "check:hosting": "node --test tests/hosting/*.test.mjs",
+    "check:hosting-runtime": "node scripts/check-hosting.mjs"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.6.1",

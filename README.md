@@ -19,7 +19,7 @@ Student and staff routes are protected through stored roles, API checks and data
 
 Staff Returns and Records connect physical handover inspections, partial returns and separate chemical reconciliation. Cancellation and expiry release reserved stock, with manual staff expiry after the pickup date. [Missing-equipment investigations](docs/missing-equipment.md) add explicit staff flags, administrator-only loss resolution and owner/staff history; their new read migration still needs deployment. Images and the availability calendar remain deferred.
 
-The [Gmail dispatcher](docs/notification-dispatch.md) supports bounded in-process polling, graceful shutdown and a one-shot scheduling command. Final hosting and real delivery/restart acceptance remain open.
+The [Gmail dispatcher](docs/notification-dispatch.md) uses the Gmail HTTPS API with Google OAuth, bounded polling and graceful shutdown. [Local and hosted setup](docs/hosting.md) covers the Cloudflare frontend, Railway backend and sender authorization. Final web deployment and real delivery/restart acceptance remain open.
 
 Local setup requires both client and server environment files and both development servers. Automated checks run without live credentials; see [docs/testing.md](docs/testing.md). Passing checks do not establish delivery to a real mailbox or a completed pickup-and-return workflow.
 
@@ -85,6 +85,11 @@ Stock adjustments, new-item creation, booking notification emails and browser/CI
 
 - Git
 - Node.js 22.12+ and npm
+
+For deployment and a production-style local preview, follow
+[docs/hosting.md](docs/hosting.md). From the root, `npm run dev:server` and
+`npm run dev:client` start the existing local workflow in two terminals;
+`npm run preview:web` checks the built frontend in Cloudflare's local runtime.
 
 ## Run the frontend
 

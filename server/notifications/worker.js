@@ -53,7 +53,7 @@ function createNotificationWorker({ supabase, transport, sender, appUrl = 'http:
 
         if (message) {
             try {
-                // INFO before SMTP; attempt counts the persisted delivery attempts.
+                // INFO before Gmail HTTPS delivery; attempt counts the persisted delivery attempts.
                 console.log(`[INFO] notifications.send_started attempt=${delivery.attemptCount}`);
 
                 const info = await transport.sendMail({
@@ -64,7 +64,7 @@ function createNotificationWorker({ supabase, transport, sender, appUrl = 'http:
                 });
 
                 if (!info.accepted?.length || !info.messageId) {
-                    outcome = { status: 'uncertain', code: 'SMTP_ACCEPTANCE_UNCONFIRMED' };
+                    outcome = { status: 'uncertain', code: 'GMAIL_API_ACCEPTANCE_UNCONFIRMED' };
                 } else {
                     outcome = { status: 'accepted', messageId: info.messageId };
                 }
@@ -86,7 +86,7 @@ function createNotificationWorker({ supabase, transport, sender, appUrl = 'http:
         }
 
         if (outcome.status === 'accepted') {
-            // INFO only after SMTP acceptance and durable acknowledgement; not proof of inbox delivery.
+            // INFO only after Gmail API acceptance and durable acknowledgement; not proof of inbox delivery.
             console.log('[INFO] notifications.accepted delivery=not_confirmed');
         } else {
             // WARN for held/retryable/rejected delivery; safe code explains the required recovery.
@@ -159,7 +159,7 @@ function createNotificationWorker({ supabase, transport, sender, appUrl = 'http:
 
                 transport.close?.();
 
-                // INFO after the in-flight operation settles and SMTP resources close.
+                // INFO after the in-flight operation settles and transport resources close.
                 console.log('[INFO] notifications.worker_stopped');
             })();
 

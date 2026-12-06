@@ -103,3 +103,11 @@ disabled or invalid configuration. These checks never dispatch live mail.
 Actual `npm --prefix server run email:dispatch` with enabled credentials is an
 operational send command, not an automated test. See
 [notification-dispatch.md](notification-dispatch.md) for production acceptance.
+
+Hosting checks now also run in `npm run check`: proxy/preflight unit tests and
+`npm run check:hosting-runtime`, which starts real local workerd plus a mock API,
+verifies SPA links and unchanged authenticated writes, then cleans up. Gmail API
+and local sender-authorization tests use fake Google responses and cover scoped
+consent/state/PKCE, sender matching, refresh-token persistence, explicit quota
+rejections and uncertain sends. They never send real email. See
+[hosting.md](hosting.md) for the separate live authorization/verification steps.

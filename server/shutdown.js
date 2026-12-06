@@ -24,7 +24,7 @@ function createShutdown({ server, worker, drainMs = 10000 }) {
         });
 
         stopping = Promise.all([httpStopped, worker?.stop()]).then(() => {
-            // INFO only after both HTTP and SMTP/queue acknowledgement have settled.
+            // INFO only after both HTTP and Gmail/queue acknowledgement have settled.
             console.log('[INFO] server.stopped');
         }).catch(() => {
             // ERROR when resource cleanup failed; the host should restart and review uncertain deliveries.

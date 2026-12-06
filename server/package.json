@@ -8,7 +8,9 @@
     "start": "node index.js",
     "dev": "node --watch index.js",
     "email:test": "node scripts/send-email-check.js",
-    "email:dispatch": "node scripts/dispatch-notifications.js"
+    "email:dispatch": "node scripts/dispatch-notifications.js",
+    "email:authorize": "node scripts/authorize-gmail.js",
+    "email:verify": "node scripts/verify-gmail.js"
   },
   "keywords": [],
   "author": "",
@@ -22,6 +24,7 @@
     "cors": "^2.8.6",
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
+    "google-auth-library": "11.3.4",
     "nodemailer": "10.6.1"
   }
 }

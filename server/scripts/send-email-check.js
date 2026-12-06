@@ -25,11 +25,11 @@ async function main() {
             from: { name: 'Lab Equipment System', address: process.env.EMAIL.trim() },
             to: { address: recipient },
             subject: 'Lab Equipment System — Gmail connection test',
-            text: 'This is the requested test email from the Lab Equipment System.\n\nThe server is testing its Gmail App Password connection. No booking was created or changed by this test.\n\nLab Equipment System',
+            text: 'This is the requested test email from the Lab Equipment System.\n\nThe server is testing Gmail HTTPS API delivery with OAuth. No booking was created or changed by this test.\n\nLab Equipment System',
         });
 
         if (!result.accepted?.length || !result.messageId) {
-            throw new Error('SMTP acceptance unconfirmed');
+            throw new Error('Gmail API acceptance unconfirmed');
         }
 
         // INFO after Gmail accepts the test; inbox arrival still requires recipient confirmation.
@@ -37,7 +37,7 @@ async function main() {
     } catch (error) {
         const outcome = classifySendError(error);
 
-        // ERROR for test failure; only a sanitized category is printed, never SMTP response bodies.
+        // ERROR for test failure; only a sanitized category is printed, never provider response bodies.
         console.error(`[ERROR] email_test.failed code=${outcome.code} nextAction=check_credentials_network_or_inbox_before_retry`);
 
         process.exitCode = 1;
