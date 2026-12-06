@@ -69,6 +69,10 @@ export function inventoryItem(overrides = {}) {
 }
 
 export async function mockInventory(page, items = [inventoryItem()]) {
+    await page.route('**/api/admin/inventory/*/audit*', (route) => route.fulfill({
+        json: { entries: [], total: 0, page: 1, limit: 20, truncated: false },
+    }))
+
     await page.route('**/api/items*', (route) => route.fulfill({
         json: { items, total: items.length, page: 1, limit: 200, truncated: false },
     }))

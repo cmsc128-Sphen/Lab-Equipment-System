@@ -113,5 +113,9 @@ export function toBookingItem(item) {
         categoryName: item.categoryName,
         unit: item.unit,
         available: item.stock.available / item.quantityScale,
+        quantityScale: item.quantityScale,
+        rationed: item.rationed === true,
+        rationLimit: item.rationLimit == null ? null : item.rationLimit,
+        rationExplanation: item.rationExplanation ?? '',
     }
 }

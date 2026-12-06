@@ -285,6 +285,12 @@ export default function BookingPage({ initialItems = [], inventory = [], invento
                   <small id={`stock-${item.id}`}>{revision && item.available === undefined
                     ? (inventoryStatus === 'failed' ? 'Current stock could not be loaded.' : 'Loading current stock…')
                     : `${item.available} ${item.unit} in stock`}</small>
+                  {item.rationed && <small className="ration-policy">
+                    Rationed{item.rationLimit != null
+                      ? ` · maximum ${(item.rationLimit / (item.quantityScale ?? 100)).toLocaleString(undefined, { maximumFractionDigits: 2 })} ${item.unit} per request`
+                      : ' · staff quantity policy applies'}
+                    {item.rationExplanation ? ` · ${item.rationExplanation}` : ''}
+                  </small>}
                   <button type="button" className="text-button danger" disabled={locked} onClick={() => changeItems(items.filter((entry) => entry.id !== item.id))}>Remove<span className="booking-sr-only"> {item.name}</span></button>
                   {errors[`item-${item.id}`] && <span className="field-error" id={`error-${item.id}`}>{errors[`item-${item.id}`]}</span>}
                 </div>}
@@ -317,7 +323,15 @@ export default function BookingPage({ initialItems = [], inventory = [], invento
           return <tr key={item.id}>
             <td className="picker-item-name">{item.name}</td>
             <td>{item.categoryName ?? item.category}</td>
-            <td className={item.available > 0 ? '' : 'out-of-stock'}>{item.available > 0 ? `${item.available.toLocaleString()} ${item.unit}` : 'Out of stock'}</td>
+            <td className={item.available > 0 ? '' : 'out-of-stock'}>
+              {item.available > 0 ? `${item.available.toLocaleString()} ${item.unit}` : 'Out of stock'}
+              {item.rationed && <span className="picker-rationed">
+                {item.rationLimit != null
+                  ? `Rationed · ${(item.rationLimit / (item.quantityScale ?? 100)).toLocaleString(undefined, { maximumFractionDigits: 2 })} ${item.unit} cap`
+                  : 'Rationed'}
+                {item.rationExplanation ? ` · ${item.rationExplanation}` : ''}
+              </span>}
+            </td>
             <td><button type="button" className={selected ? 'is-added' : ''} disabled={selected || item.available <= 0 || locked} onClick={() => addItem(item)}>{selected ? 'Added' : 'Add'}<span className="booking-sr-only"> {item.name}</span></button></td>
           </tr>
         })}

@@ -46,6 +46,8 @@ function toInventoryItem(row) {
         rationNote: row.ration_note ?? '',
         location: row.location,
         tags: row.tags,
+        rationed: row.is_rationed,
+        rationExplanation: row.ration_note,
         chemical: row.chemical,
         searchText,
         isActive: row.is_active,

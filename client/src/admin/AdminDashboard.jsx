@@ -270,9 +270,14 @@ function BookingReview({ linkedRequestId, profileId, onSignIn }) {
 
   function updateAllocation(itemIndex, rawValue) {
     const item = selectedBooking.items[itemIndex]
+    const rationMaximum = item.rationed && item.rationLimit != null
+      ? item.rationLimit
+      : Number.POSITIVE_INFINITY
     const quantity = Math.min(
       item.requested,
       item.stock,
+      rationMaximum,
+      item.rationLimit ?? Number.POSITIVE_INFINITY,
       Math.round(Math.max(0, Number(rawValue) || 0) * (item.unit === 'pcs' ? 1 : 100)) / (item.unit === 'pcs' ? 1 : 100),
     )
 
@@ -664,7 +669,7 @@ function BookingReview({ linkedRequestId, profileId, onSignIn }) {
                     <tbody>
                       {selectedBooking.items.map((item, index) => {
                         const outOfStock = item.stock === 0
-                        const rationed = item.allocated < item.requested && !outOfStock
+                        const rationed = item.rationed && item.rationLimit != null
                         const editable = selectedBooking.status === 'Pending' && !decisionBlocked
 
                         return (
@@ -679,7 +684,8 @@ function BookingReview({ linkedRequestId, profileId, onSignIn }) {
                                 <input
                                   aria-label={`Approve quantity of ${item.name}`}
                                   disabled={!editable}
-                                  max={Math.min(item.stock, item.requested)}
+                                  max={Math.min(item.stock, item.requested, item.rationed && item.rationLimit != null
+                                    ? item.rationLimit : Number.POSITIVE_INFINITY)}
                                   step={item.unit === 'pcs' ? 1 : 0.01}
                                   min="0"
                                   onChange={(event) => updateAllocation(index, event.target.value)}
@@ -725,7 +731,9 @@ function BookingReview({ linkedRequestId, profileId, onSignIn }) {
                               ) : outOfStock ? (
                                 <span className="availability unavailable"><span aria-hidden="true">ⓘ</span> Out of stock</span>
                               ) : rationed ? (
-                                <span className="availability rationed"><span aria-hidden="true">ⓘ</span> Rationed · {item.allocated} {item.unit}</span>
+                                <span className="availability rationed" title={item.rationExplanation || 'This item has a per-request quantity policy'}>
+                                  <span aria-hidden="true">ⓘ</span> Rationed · {item.rationLimit != null ? `${item.rationLimit} ${item.unit} cap` : 'Policy applies'}
+                                </span>
                               ) : (
                                 <span className="availability available"><span aria-hidden="true">✓</span> Available</span>
                               )}

@@ -31,7 +31,7 @@ async function executeLifecycle(request, response, { contract, allowedFields, ar
         || ['used', 'discarded'].some((field) => body[field] !== undefined && !isStoredQuantity(body[field]))
         || (body.isRationed !== undefined && typeof body.isRationed !== 'boolean')
         || (body.rationLimit !== undefined && body.rationLimit !== null && !isStoredQuantity(body.rationLimit, { allowZero: false }))
-        || (body.rationNote !== undefined && (typeof body.rationNote !== 'string' || body.rationNote.length > 500))) {
+        || (body.rationNote !== undefined && (typeof body.rationNote !== 'string' || body.rationNote.length > 1000))) {
         return response.status(400).json({ error: { code: 'LIFECYCLE_INVALID', message: errors.LIFECYCLE_INVALID[1] } });
     }
 

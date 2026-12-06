@@ -38,6 +38,10 @@ export function validateBooking(form, items, today = manilaToday()) {
     else if (quantity <= 0) errors[key] = 'Enter a quantity greater than zero.'
     else if (item.unit === 'pcs' && !Number.isSafeInteger(quantity)) errors[key] = 'Quantities in pcs must be whole numbers.'
     else if (!Number.isSafeInteger(Math.round(quantity * 100)) || Math.abs(quantity * 100 - Math.round(quantity * 100)) > 1e-6) errors[key] = 'Use at most 2 decimal places.'
+    else if (item.rationed && item.rationLimit != null) {
+      const rationLimit = item.rationLimit / (item.quantityScale ?? 100)
+      if (quantity > rationLimit) errors[key] = `Ration limit: ${rationLimit.toLocaleString(undefined, { maximumFractionDigits: 2 })} ${item.unit} per request.`
+    }
     else if (quantity > item.available) errors[key] = `Only ${item.available} ${item.unit} currently available.`
     if (!item.unit) errors[key] = 'This item needs a unit before it can be requested.'
   }
