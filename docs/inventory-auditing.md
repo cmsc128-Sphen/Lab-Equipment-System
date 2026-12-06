@@ -28,6 +28,9 @@ it does not replace them. Booking allocation, checkout, returns and loss remain
 in their existing lifecycle histories. A repair or creation's stock movement
 does not produce a second management event. Retries returning a saved receipt
 produce no new event. A failed audit insert rolls back its parent mutation.
+Concurrent item-edit retries serialize their actor/operation key before locking
+an item, so identical retries resolve to one saved receipt rather than racing
+the unique audit key.
 
 Audit capture starts when this migration is applied. It does not backfill old
 events or invent historical creation actors/reasons. Earlier evidence remains
