@@ -10,6 +10,8 @@ import { createStaffHistoryClient } from '../services/staffHistory.js'
 
 import MissingEquipment from '../components/MissingEquipment.jsx'
 
+import ConditionHistory from './ConditionHistory.jsx'
+
 import { studentRequestStatuses, formatStudentDate } from '../services/studentRequests.js'
 
 import { activityDate, checkoutDate, itemActivity, quantityLabel, returnSummary } from '../student/home/requestActivity.js'
@@ -21,7 +23,7 @@ import './staffHistory.css'
 const client = createStaffHistoryClient({ getAccessToken: getIdToken })
 
 function RecordList({ onSignIn }) {
-    const [filters, setFilters] = useState({ status: 'all', dateRange: 'semester', search: '' })
+    const [filters, setFilters] = useState({ status: 'all', dateRange: 'semester', search: '', condition: 'all' })
 
     const [searchText, setSearchText] = useState('')
 
@@ -68,6 +70,9 @@ function RecordList({ onSignIn }) {
             <label>Status<select value={filters.status} onChange={(event) => changeFilter('status', event.target.value)}><option value="all">All statuses</option>
                 {Object.entries(studentRequestStatuses).map(([key, label]) => <option key={key} value={key}>{key === 'closed' ? 'Completed / returned' : key === 'return_pending' ? 'Awaiting inspection' : label}</option>)}</select></label>
             <label>Date range<select value={filters.dateRange} onChange={(event) => changeFilter('dateRange', event.target.value)}><option value="semester">This semester</option><option value="all">All time</option></select></label>
+            <label>Condition<select value={filters.condition} onChange={(event) => changeFilter('condition', event.target.value)}>
+                <option value="all">All conditions</option><option value="good">Good returned</option><option value="damaged">Damaged returned</option><option value="outstanding">Outstanding equipment</option><option value="missing">Under missing investigation</option><option value="loss">Loss resolved</option>
+            </select></label>
         </div>
         <section className="staff-history-panel" aria-label="Request and borrowing history" aria-busy={!current}>
             <h2>Request and borrowing history</h2>
@@ -151,6 +156,7 @@ function RecordDetail({ id, onSignIn }) {
             <RecordFields record={record} />
             <RecordItems record={record} />
             {record.activity && <MissingEquipment key={`${record.id}:${record.updatedAt}:${record.snapshot?.at ?? ''}`} record={record} />}
+            {record.activity && <ConditionHistory key={`${record.id}:${record.snapshot?.at ?? 'current'}`} record={record} onChanged={() => setRefresh((value) => value + 1)} />}
             <section className="staff-record-history" aria-label="Request and inspection history"><h3>Request and inspection history</h3>
                 <ol>{history.map((entry) => <li key={entry.id}><time>{activityDate(entry.at)}</time> — {entry.label}{entry.notes && <p>{entry.notes}</p>}</li>)}</ol>
                 {record.activity?.historyTruncated && <p>Showing the latest 50 inspections. Current totals include earlier inspections.</p>}

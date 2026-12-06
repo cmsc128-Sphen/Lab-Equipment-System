@@ -21,7 +21,7 @@
 .staff-history-panel h3 { font-size: 17px; margin: 0 0 12px; }
 .staff-history-title { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
 .staff-history-title h2 { margin-bottom: 0; }
-.staff-history-filters { display: grid; grid-template-columns: minmax(240px, 2fr) 1fr 1fr; gap: 14px; margin-bottom: 20px; }
+.staff-history-filters { display: grid; grid-template-columns: minmax(240px, 2fr) repeat(3, 1fr); gap: 14px; margin-bottom: 20px; }
 .staff-history-page label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; }
 .staff-history-page input, .staff-history-page select, .staff-history-page textarea {
     width: 100%; min-width: 0; padding: 10px 12px; border: 1px solid #cbd6cf; border-radius: 5px;
@@ -51,6 +51,12 @@
 .staff-history-pagination > div { display: flex; align-items: center; gap: 10px; }
 .staff-history-pagination span[aria-current] { background: #2d704b; color: white; padding: 8px 12px; border-radius: 4px; }
 .staff-record-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px; margin: 32px 0; }
+
+.staff-condition-controls.admin-inventory-page { min-height: 0; background: transparent; }
+
+.staff-condition-entry { padding: 18px 0; border-bottom: 1px solid #e7ebe8; }
+
+.staff-condition-entry h4 { margin: 0; }
 .staff-record-fields dt { color: #718075; font-size: 12px; margin-bottom: 5px; }
 .staff-record-fields dd { margin: 0; overflow-wrap: anywhere; font-weight: 600; }
 .staff-record-detail { padding: 30px; }

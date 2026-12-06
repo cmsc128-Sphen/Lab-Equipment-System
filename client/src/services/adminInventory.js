@@ -47,11 +47,14 @@ export function normalizeAdminItem(raw) {
     },
     lowStockThreshold: raw.lowStockThreshold ?? (unit === 'pcs' ? 200 : 5000),
     rationed: Boolean(raw.isRationed ?? raw.rationed),
-    rationLimit: raw.rationLimit == null ? null : raw.rationLimit,
+
     rationExplanation: typeof (raw.rationNote ?? raw.rationExplanation) === 'string'
       ? raw.rationNote ?? raw.rationExplanation : '',
     isActive: raw.isActive !== false,
     returnPolicy: raw.returnPolicy ?? null,
+    isRationed: (raw.isRationed ?? raw.rationed) === true,
+    rationLimit: raw.rationLimit ?? null,
+    rationNote: raw.rationNote ?? raw.rationExplanation ?? '',
     updatedAt: raw.updatedAt ?? null,
   }
 }

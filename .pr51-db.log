@@ -1,0 +1,55 @@
+npm notice run test:db
+npm notice run node --test tests/database/schema.test.mjs
+▶ database migrations and workflow contracts pass on an isolated Postgres database
+  ✔ migration 20261120121927_up_email_registration.sql (2.9187ms)
+  ✔ migration 20261127204921_notification_outbox_tables.sql (12.7637ms)
+  ✔ migration 20261127211459_connect_booking_notification_events.sql (4.4147ms)
+  ✔ migration 20261128074622_staff_duty_notification_assignment.sql (3.0164ms)
+  ✔ migration 20261128174728_gmail_notification_worker.sql (4.3624ms)
+  ✔ migration 20261130124932_guarded_inventory_adjustment.sql (2.8551ms)
+  ✔ migration 20261130134933_guarded_inventory_creation.sql (2.3005ms)
+  ✔ migration 20261201113722_pickup_return_foundation.sql (23.7637ms)
+  ✔ migration 20261201120000_pending_booking_revision.sql (8.4334ms)
+  ✔ migration 20261202120000_booking_cancellation_release.sql (6.6519ms)
+  ✔ migration 20261202130000_cancellation_suppresses_notifications.sql (2.4704ms)
+  ✔ migration 20261202145849_verified_registration_claims.sql (7.5084ms)
+  ✔ migration 20261203021135_lifecycle_inspection_and_resolutions.sql (35.9348ms)
+  ✔ migration 20261203021137_rationing_and_submission_limits.sql (11.8563ms)
+  ✔ migration 20261203200403_staff_recorded_returns.sql (3.5688ms)
+  ✔ migration 20261205102721_guarded_inventory_details_edit.sql (3.8236ms)
+  ✔ migration 20261205105000_inventory_rationing_policy.sql (3.4098ms)
+  ✔ migration 20261205112200_inventory_operation_auditing.sql (5.5661ms)
+  ✔ migration 20261205215427_missing_equipment_read_contract.sql (1.2542ms)
+  ✔ migration 20261206130000_serialize_inventory_item_edit_replays.sql (1.4588ms)
+  ✔ migration 20261206140000_rationing_upgrade_alignment.sql (2.382ms)
+  ✔ SQL contract admin-bookings.sql (37.457ms)
+  ✔ SQL contract booking-cancellation-notifications.sql (20.7792ms)
+  ✔ SQL contract booking-cancellation.sql (56.6066ms)
+  ✔ SQL contract booking-notifications.sql (27.0724ms)
+  ✔ SQL contract booking-revisions.sql (27.557ms)
+  ✔ SQL contract gmail-notifications.sql (15.118ms)
+  ✔ SQL contract inventory-adjustments.sql (9.753ms)
+  ✔ SQL contract inventory-audit.sql (25.1526ms)
+  ✔ SQL contract inventory-creation.sql (34.6073ms)
+  ✔ SQL contract inventory-details.sql (9.5739ms)
+  ✔ SQL contract lifecycle-foundation.sql (52.1922ms)
+  ✔ SQL contract lifecycle-resolutions.sql (58.1152ms)
+  ✔ SQL contract missing-equipment.sql (31.3754ms)
+  ✔ SQL contract notifications.sql (11.114ms)
+  ✔ SQL contract rationing-upgrade.sql (6.6534ms)
+  ✔ SQL contract registration-migration.sql (5.5071ms)
+  ✔ SQL contract registration.sql (8.577ms)
+  ✔ SQL contract staff-duty.sql (18.5035ms)
+  ✔ SQL contract staff-handovers.sql (35.5029ms)
+  ✔ SQL contract student-bookings.sql (18.851ms)
+  ✔ SQL contract submission-limits-rationing.sql (30.4137ms)
+  ✔ public inventory, lifecycle and identity RPCs remain invokers and anonymous execution stays revoked (1.0162ms)
+✔ database migrations and workflow contracts pass on an isolated Postgres database (1888.3337ms)
+ℹ tests 44
+ℹ suites 0
+ℹ pass 44
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2019.1165

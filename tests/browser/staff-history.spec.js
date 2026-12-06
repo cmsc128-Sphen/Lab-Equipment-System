@@ -12,6 +12,78 @@ const secondReportId = '66666666-6666-4666-8666-666666666666'
 
 const clone = (value) => JSON.parse(JSON.stringify(value))
 
+test('admin chemical corrections preserve their original usage version after response loss and reload', async ({ page }) => {
+    const state = world()
+
+    const usageId = '77777777-7777-4777-8777-777777777777'
+
+    const usage = { id: usageId, request_item_id: chemicalId, unit: 'mL', qty_issued: 10000,
+        active_revision_id: equipmentId, updated_at: '2026-12-04T02:00:00Z', created_at: '2026-12-04T02:00:00Z' }
+
+    let revision = { id: equipmentId, usage_id: usageId, used: 8000, discarded: 2000, actor_id: equipmentId, reason: 'Initial measurement', created_at: '2026-12-04T02:00:00Z' }
+
+    const attempts = []
+
+    await mockHistory(page, state)
+
+    await page.route(`**/api/admin/records/${requestId}/conditions*`, (route) => route.fulfill({ json: {
+        requestId, at: null, damage: [], resolutions: [], usages: [usage], revisions: [revision], actors: state.record.actors, truncated: false,
+    } }))
+
+    await page.route(`**/api/admin/bookings/${requestId}/chemical-usage/${usageId}/corrections`, async (route) => {
+        const body = route.request().postDataJSON()
+
+        attempts.push(body)
+
+        if (attempts.length === 1) {
+            await route.abort('connectionreset')
+
+            return
+        }
+
+        revision = { ...revision, used: body.used, discarded: body.discarded, reason: body.reason }
+
+        await route.fulfill({ json: { ok: true, result: { requestId, usageId, operationId: body.operationId,
+            updatedAt: '2026-12-04T03:00:00Z', replayed: true } } })
+    })
+
+    await signInAs(page, 'staff')
+
+    await page.goto(`/staff/records/${requestId}`)
+
+    await page.getByRole('button', { name: 'Correct chemical usage', exact: true }).click()
+
+    await page.getByLabel('Used (mL)').fill('75')
+
+    await page.getByLabel('Discarded (mL)').fill('25')
+
+    await page.getByLabel('Reason for correction').fill('Verified actual disposal')
+
+    await page.getByRole('button', { name: 'Review correction' }).click()
+
+    await page.getByRole('button', { name: 'Confirm correction' }).click()
+
+    await expect(page.getByRole('dialog').getByRole('alert')).toBeVisible()
+
+    await page.reload()
+
+    await page.getByRole('button', { name: 'Check saved correction', exact: true }).click()
+
+    await page.getByRole('dialog').getByRole('button', { name: 'Check saved correction', exact: true }).click()
+
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+
+    expect(attempts).toHaveLength(2)
+
+    expect(attempts[1]).toEqual(attempts[0])
+
+    expect(attempts[0].expectedUpdatedAt).toBe(usage.updated_at)
+
+    await page.evaluate(() => window.__setTestIdentity('lab-aid'))
+
+    await expect(page.getByRole('button', { name: 'Correct chemical usage', exact: true })).toHaveCount(0)
+})
+
 function world() {
     const record = {
         id: requestId, request_no: 'REQ-STAFF-HISTORY', subject: 'Chem 16', purpose: 'Research',

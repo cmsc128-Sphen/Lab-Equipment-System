@@ -10,6 +10,8 @@ import { filterInventoryItems } from './inventoryFilters.js'
 
 import './InventoryPage.css'
 
+import RationingNote from '../../components/RationingNote.jsx'
+
 function InventoryPage() {
   const { profile } = useAuth()
   const userId = profile.id
@@ -276,6 +278,7 @@ function InventoryPage() {
                           </span>
                           <div>
                             <span className="item-name">{item.name}</span>
+                            <RationingNote item={item} />
                             <span className="item-code">{item.code}</span>
                           </div>
                         </div>
@@ -292,11 +295,7 @@ function InventoryPage() {
                           <span className="status-indicator" aria-hidden="true" />
                           {item.stock.available > 0 ? 'In stock' : 'Out of stock'}
                         </span>
-                        {item.rationed && (
-                          <span className="status-pill rationed" title={item.rationExplanation || 'This item has a per-request quantity limit'}>
-                            Rationed{item.rationLimit != null ? ` · ${(item.rationLimit / item.quantityScale).toLocaleString(undefined, { maximumFractionDigits: 2 })} ${item.unit} cap` : ''}
-                          </span>
-                        )}
+
                       </td>
                       <td>
                         <button

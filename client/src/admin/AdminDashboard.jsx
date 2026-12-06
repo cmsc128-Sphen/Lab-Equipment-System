@@ -1,3 +1,5 @@
+import RationingNote from '../components/RationingNote.jsx'
+
 import { useEffect, useRef, useState } from 'react'
 
 import { Link, useSearchParams } from 'react-router'
@@ -271,13 +273,12 @@ function BookingReview({ linkedRequestId, profileId, onSignIn }) {
   function updateAllocation(itemIndex, rawValue) {
     const item = selectedBooking.items[itemIndex]
     const rationMaximum = item.rationed && item.rationLimit != null
-      ? item.rationLimit
+      ? item.rationLimit / 100
       : Number.POSITIVE_INFINITY
     const quantity = Math.min(
       item.requested,
       item.stock,
       rationMaximum,
-      item.rationLimit ?? Number.POSITIVE_INFINITY,
       Math.round(Math.max(0, Number(rawValue) || 0) * (item.unit === 'pcs' ? 1 : 100)) / (item.unit === 'pcs' ? 1 : 100),
     )
 
@@ -674,7 +675,7 @@ function BookingReview({ linkedRequestId, profileId, onSignIn }) {
 
                         return (
                           <tr className={outOfStock && selectedBooking.status === 'Pending' ? 'out-of-stock-row' : ''} key={item.id}>
-                            <td><strong>{item.name}</strong></td>
+                            <td><strong>{item.name}<RationingNote item={item} /></strong></td>
                             <td>{item.category}</td>
                             <td>{item.requested} {item.unit}</td>
                             <td><strong className={outOfStock ? 'zero-stock' : ''}>{item.stock.toLocaleString()} {item.unit}</strong></td>
@@ -685,7 +686,7 @@ function BookingReview({ linkedRequestId, profileId, onSignIn }) {
                                   aria-label={`Approve quantity of ${item.name}`}
                                   disabled={!editable}
                                   max={Math.min(item.stock, item.requested, item.rationed && item.rationLimit != null
-                                    ? item.rationLimit : Number.POSITIVE_INFINITY)}
+                                    ? item.rationLimit / 100 : Number.POSITIVE_INFINITY)}
                                   step={item.unit === 'pcs' ? 1 : 0.01}
                                   min="0"
                                   onChange={(event) => updateAllocation(index, event.target.value)}
@@ -732,7 +733,7 @@ function BookingReview({ linkedRequestId, profileId, onSignIn }) {
                                 <span className="availability unavailable"><span aria-hidden="true">ⓘ</span> Out of stock</span>
                               ) : rationed ? (
                                 <span className="availability rationed" title={item.rationExplanation || 'This item has a per-request quantity policy'}>
-                                  <span aria-hidden="true">ⓘ</span> Rationed · {item.rationLimit != null ? `${item.rationLimit} ${item.unit} cap` : 'Policy applies'}
+                                  <span aria-hidden="true">ⓘ</span> Rationed · {item.rationLimit != null ? `${item.rationLimit / 100} ${item.unit} cap` : 'Policy applies'}
                                 </span>
                               ) : (
                                 <span className="availability available"><span aria-hidden="true">✓</span> Available</span>

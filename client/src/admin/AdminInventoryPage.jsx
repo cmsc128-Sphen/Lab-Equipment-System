@@ -1,3 +1,5 @@
+import RationingNote from '../components/RationingNote.jsx'
+
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { getIdToken } from '../auth/getIdToken.js'
@@ -7,12 +9,6 @@ import { useAuth } from '../auth/AuthContext.js'
 import { clearAdjustmentDraft, readAdjustmentDraft, saveAdjustmentDraft } from '../services/inventoryAdjustmentDraft.js'
 
 import { readEditDraft, saveEditDraft, clearEditDraft } from '../services/inventoryEditDraft.js'
-
-import {
-  clearInventoryLifecycleDraft,
-  readInventoryLifecycleDraft,
-  saveInventoryLifecycleDraft,
-} from '../services/inventoryLifecycleDraft.js'
 
 import { createAdminInventoryClient } from '../services/adminInventory.js'
 
@@ -30,6 +26,12 @@ import {
   statusLabels,
 } from './adminInventoryFilters.js'
 
+import InventoryDetails from './InventoryDetails.jsx'
+
+import InventoryManagementModal from './InventoryManagementModal.jsx'
+
+import InventoryDialog from './InventoryDialog.jsx'
+
 import './adminInventory.css'
 
 const PAGE_SIZE = 10
@@ -43,103 +45,6 @@ function StatusPill({ status }) {
     <span className={`ai-status ai-status-${status.replaceAll('_', '-')}`}>
       <span aria-hidden="true">ⓘ</span> {statusLabels[status]}
     </span>
-  )
-}
-
-function Balance({ label, value, tone }) {
-  return (
-    <div className={`ai-balance ${tone ?? ''}`}>
-      <span>{label}</span>
-      <strong>{value}</strong>
-    </div>
-  )
-}
-
-function ItemDetail({ item, audit, auditState, onClose, onEdit, onRationing, onCatalogueState, onRefreshAudit }) {
-  const { available, reserved, checkedOut, unusable } = item.stock
-  const total = available + reserved + checkedOut + unusable
-  const show = (amount) => formatQuantity(amount, item.quantityScale, item.unit)
-
-  return (
-    <section aria-label="Selected item details" className="ai-detail">
-      <div className="ai-detail-heading">
-        <div>
-          <h2>{item.name}</h2>
-          <p>{item.code}</p>
-        </div>
-        <div className="ai-detail-side">
-          <StatusPill status={getItemStatus(item)} />
-          <button className="ai-action" onClick={onEdit} type="button">Edit details</button>
-          <button className="ai-action" onClick={onRationing} type="button">Rationing policy</button>
-          <button className="ai-action" onClick={onCatalogueState} type="button">
-            {item.isActive ? 'Retire item' : 'Reactivate item'}
-          </button>
-          <button className="ai-action" onClick={onClose} type="button">Close</button>
-        </div>
-      </div>
-
-      <div className="ai-balances">
-        <Balance label="Good, available" value={show(available)} />
-        <Balance label="Reserved" value={show(reserved)} />
-        <Balance label="Borrowed" value={isReturnable(item) ? show(checkedOut) : 'Not returnable'} />
-        <Balance label="Damaged" tone={unusable > 0 ? 'ai-balance-damaged' : ''} value={show(unusable)} />
-        <Balance label="Total on record" value={show(total)} />
-      </div>
-
-      {item.isActive && (
-        <p className="ai-student-note">
-          Students can borrow up to <strong>{show(available)}</strong>. Reserved, borrowed and damaged
-          units are never offered to students.
-        </p>
-      )}
-
-      <dl className="ai-facts">
-        <div><dt>Category</dt><dd>{item.categoryName}</dd></div>
-        <div><dt>Type</dt><dd>{item.type}</dd></div>
-        <div><dt>Unit</dt><dd>{item.unit}</dd></div>
-        <div><dt>Low-stock threshold</dt><dd>{show(item.lowStockThreshold)}</dd></div>
-        <div><dt>Location</dt><dd className="ai-plain">{item.location || '—'}</dd></div>
-        <div><dt>Specification</dt><dd className="ai-plain">{item.specification || '—'}</dd></div>
-        <div><dt>Tags</dt><dd className="ai-plain">{item.tags?.length ? item.tags.join(', ') : '—'}</dd></div>
-        <div><dt>Rationing</dt><dd className="ai-plain">{item.rationed ? 'Rationed' : 'Not rationed'}</dd></div>
-        <div><dt>Per-request limit</dt><dd>{item.rationed && item.rationLimit != null ? show(item.rationLimit) : 'No cap'}</dd></div>
-        <div><dt>Student explanation</dt><dd className="ai-plain">{item.rationed ? (item.rationExplanation || '—') : '—'}</dd></div>
-        <div><dt>Catalogue state</dt><dd>{item.isActive ? 'Active' : 'Retired'}</dd></div>
-      </dl>
-
-      <div className="ai-incidents">
-        <h3>Damage incidents</h3>
-        <p>Not connected yet. Incident history will come from the return-inspection work (S4-27 and S4-29).</p>
-      </div>
-
-      <section aria-label="Inventory audit history" className="ai-audit">
-        <div className="ai-audit-heading">
-          <h3>Recent history</h3>
-          <button className="ai-action" onClick={onRefreshAudit} type="button" disabled={auditState.loading}>
-            {auditState.loading ? 'Refreshing...' : 'Refresh history'}
-          </button>
-        </div>
-        {auditState.loading && <p role="status">Loading inventory history...</p>}
-        {auditState.error && <p className="ai-message-error" role="alert">{auditState.error}</p>}
-        {!auditState.loading && !auditState.error && audit.length === 0 && <p>No inventory history is available yet.</p>}
-        {!auditState.loading && !auditState.error && audit.length > 0 && (
-          <>
-            <ol>
-              {audit.map((entry) => (
-                <li key={entry.id}>
-                  <div>
-                    <strong>{capitalize(entry.action.replaceAll('_', ' '))}</strong>
-                    <time dateTime={entry.created_at}>{new Date(entry.created_at).toLocaleString()}</time>
-                  </div>
-                  <p>{entry.actor_name} · {entry.reason}</p>
-                </li>
-              ))}
-            </ol>
-            {auditState.total > audit.length && <small>Showing the latest {audit.length} of {auditState.total} events.</small>}
-          </>
-        )}
-      </section>
-    </section>
   )
 }
 
@@ -261,11 +166,7 @@ function AdjustStockModal({ item, onClose, onSuccess }) {
   }
 
   return (
-    <div className="ai-modal-backdrop" role="presentation" onClick={(e) => { if (e.target === e.currentTarget && !submitting) onClose() }}>
-      <div className="ai-modal" role="dialog" aria-modal="true" aria-labelledby="ai-adjust-title">
-        <h2 id="ai-adjust-title">
-          {step === 'conflict' ? 'Review the updated balance' : step === 'review' ? 'Confirm stock adjustment' : 'Adjust stock'}
-        </h2>
+    <InventoryDialog title="Adjust stock" onClose={onClose} busy={submitting}>
         <p className="ai-modal-item">{liveItem.name}</p>
         <p className="ai-modal-meta">{liveItem.code} · {capitalize(liveItem.type)} · Unit: {liveItem.unit}</p>
 
@@ -392,8 +293,7 @@ function AdjustStockModal({ item, onClose, onSuccess }) {
             </button>
           )}
         </div>
-      </div>
-    </div>
+    </InventoryDialog>
   )
 }
 
@@ -500,9 +400,7 @@ function AddItemModal({ onClose, onSuccess }) {
   }
 
   return (
-    <div className="ai-modal-backdrop" role="presentation" onClick={(e) => { if (e.target === e.currentTarget && !submitting) onClose() }}>
-      <div className="ai-modal" role="dialog" aria-modal="true" aria-labelledby="ai-add-title">
-        <h2 id="ai-add-title">Add inventory item</h2>
+    <InventoryDialog title="Add inventory item" onClose={onClose} busy={submitting}>
         <p className="ai-modal-meta">Create a new catalogue entry. Image uploads are disabled.</p>
 
         {(submitError || catError) && (
@@ -657,8 +555,7 @@ function AddItemModal({ onClose, onSuccess }) {
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </InventoryDialog>
   )
 }
 
@@ -686,9 +583,11 @@ function EditDetailsModal({ item, onClose, onSuccess }) {
   const [thresholdInput, setThresholdInput] = useState(String((saved.draft?.lowStockThreshold ?? item.lowStockThreshold) / item.quantityScale))
   const [reason, setReason] = useState(saved.draft?.reason ?? '')
   const [conflict, setConflict] = useState(false)
+
+  const [reviewing, setReviewing] = useState(Boolean(saved.draft))
   const [uncertain, setUncertain] = useState(Boolean(saved.draft))
   const [submitting, setSubmitting] = useState(false)
-  const [submitError, setSubmitError] = useState('')
+  const [submitError, setSubmitError] = useState(saved.error)
 
   const isPcs = liveItem.unit === 'pcs'
   const show = (amount) => formatQuantity(amount, liveItem.quantityScale, liveItem.unit)
@@ -708,8 +607,7 @@ function EditDetailsModal({ item, onClose, onSuccess }) {
   if (JSON.stringify(tags) !== JSON.stringify(liveItem.tags ?? [])) changes.tags = tags
 
   const hasChanges = Object.keys(changes).length > 0
-  const canSave = validName && validThreshold && validTags
-    && (hasChanges || uncertain) && !submitting && !saved.error
+  const canSave = validName && validThreshold && validTags && (hasChanges || uncertain) && !submitting && !saved.error
 
   async function handleSave() {
     if (inFlight.current || !canSave) return
@@ -758,7 +656,7 @@ function EditDetailsModal({ item, onClose, onSuccess }) {
       if (controller.current?.signal.aborted) return
 
       const definitive = err.code === 'ITEM_CONFLICT' && err.currentItem
-        || [400, 404].includes(err.status) && ['INVALID_EDIT', 'NO_CHANGES', 'WHOLE_PIECES_ONLY', 'RATION_NOTE_REQUIRED', 'ITEM_NOT_FOUND', 'FIELD_NOT_EDITABLE'].includes(err.code)
+        || [400, 404].includes(err.status) && ['INVALID_EDIT', 'NO_CHANGES', 'WHOLE_PIECES_ONLY', 'ITEM_NOT_FOUND', 'FIELD_NOT_EDITABLE'].includes(err.code)
 
       if (definitive) {
         try { clearEditDraft(profile.id, item.id) }
@@ -786,7 +684,7 @@ function EditDetailsModal({ item, onClose, onSuccess }) {
           tags: err.currentItem.tags ?? [],
           updatedAt: err.currentItem.updatedAt,
         }))
-      } else if ([400, 404].includes(err.status) && ['INVALID_EDIT', 'NO_CHANGES', 'WHOLE_PIECES_ONLY', 'RATION_NOTE_REQUIRED', 'ITEM_NOT_FOUND', 'FIELD_NOT_EDITABLE'].includes(err.code)) {
+      } else if ([400, 404].includes(err.status) && ['INVALID_EDIT', 'NO_CHANGES', 'WHOLE_PIECES_ONLY', 'ITEM_NOT_FOUND', 'FIELD_NOT_EDITABLE'].includes(err.code)) {
         intent.current = null
 
         setUncertain(false)
@@ -806,9 +704,7 @@ function EditDetailsModal({ item, onClose, onSuccess }) {
   const locked = submitting || uncertain
 
   return (
-    <div className="ai-modal-backdrop" role="presentation" onClick={(e) => { if (e.target === e.currentTarget && !submitting) onClose() }}>
-      <div className="ai-modal" role="dialog" aria-modal="true" aria-labelledby="ai-edit-title">
-        <h2 id="ai-edit-title">{conflict ? 'Review the updated details' : 'Edit item details'}</h2>
+    <InventoryDialog title="Edit inventory item" onClose={onClose} busy={submitting}>
         <p className="ai-modal-item">{liveItem.code}</p>
         <p className="ai-modal-meta">{capitalize(liveItem.type)} · Unit: {liveItem.unit} · Stock quantities are changed with Adjust stock.</p>
 
@@ -831,7 +727,11 @@ function EditDetailsModal({ item, onClose, onSuccess }) {
           </div>
         )}
 
-        <div className="ai-modal-fields">
+        <dl className="ai-facts"><div><dt>Item code</dt><dd>{liveItem.code}</dd></div><div><dt>Type / unit</dt><dd>{liveItem.type} · {liveItem.unit}</dd></div><div><dt>Category</dt><dd>{liveItem.categoryName}</dd></div></dl>
+        {reviewing ? <div className="ai-modal-fields">
+          <h3>Review inventory changes</h3>
+          <dl className="ai-facts">{Object.entries({ Name: name, Location: location, Specification: specification, 'Low-stock threshold': show(scaledThreshold), Tags: tags.join(', '), Reason: reason }).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || '—'}</dd></div>)}</dl>
+        </div> : <div className="ai-modal-fields">
           <label className="ai-field">
             <span>Item name</span>
             <input type="text" value={name} onChange={(e) => setName(e.target.value)} maxLength={200} disabled={locked} />
@@ -890,7 +790,7 @@ function EditDetailsModal({ item, onClose, onSuccess }) {
             />
             <small>Saved with who changed what and when.</small>
           </label>
-        </div>
+        </div>}
 
         {(uncertain || saved.error) && <button className="ai-button" type="button" disabled={submitting} onClick={() => {
           if (!window.confirm('Discard this recovery copy? This does not undo an edit. Check the saved item before making a new change.')) return
@@ -900,214 +800,14 @@ function EditDetailsModal({ item, onClose, onSuccess }) {
         }}>Discard saved check</button>}
 
         <div className="ai-modal-actions">
-          <button className="ai-button" type="button" onClick={onClose} disabled={submitting}>
-            {uncertain ? 'Close for now' : 'Cancel'}
+          <button className="ai-button" type="button" onClick={reviewing && !uncertain ? () => setReviewing(false) : onClose} disabled={submitting}>
+            {uncertain ? 'Close for now' : reviewing ? 'Back' : 'Cancel'}
           </button>
-          <button className="ai-button ai-add" type="button" disabled={!canSave} onClick={handleSave}>
-            {submitting ? 'Saving...' : uncertain ? 'Retry confirmation' : conflict ? 'Confirm updated change' : 'Save changes'}
-          </button>
-        </div>
-      </div>
-    </div>
-  )
-}
-
-function InventoryLifecycleModal({ item, operation, onClose, onSuccess, onRejected }) {
-  const { profile } = useAuth()
-  const isRationing = operation === 'rationing'
-  const [saved] = useState(() => {
-    try {
-      return { draft: readInventoryLifecycleDraft(profile.id, item.id, operation), error: '' }
-    } catch {
-      return { draft: null, error: 'Saved recovery could not be read. Reconcile this operation before discarding it.' }
-    }
-  })
-  const intent = useRef(saved.draft)
-  const inFlight = useRef(false)
-  const isPcs = item.unit === 'pcs'
-  const [isRationed, setIsRationed] = useState(saved.draft?.isRationed ?? item.rationed)
-  const [rationLimitInput, setRationLimitInput] = useState(
-    saved.draft?.rationLimit != null ? String(saved.draft.rationLimit / item.quantityScale)
-      : item.rationLimit != null ? String(item.rationLimit / item.quantityScale) : '',
-  )
-  const [rationNote, setRationNote] = useState(saved.draft?.rationNote ?? item.rationExplanation ?? '')
-  const isActive = saved.draft?.isActive ?? !item.isActive
-  const [reason, setReason] = useState(saved.draft?.reason ?? '')
-  const [uncertain, setUncertain] = useState(Boolean(saved.draft))
-  const [submitting, setSubmitting] = useState(false)
-  const [submitError, setSubmitError] = useState('')
-  const show = (quantity) => formatQuantity(quantity, item.quantityScale, item.unit)
-  const validLimit = rationLimitInput.trim() === '' || hasValidPrecision(rationLimitInput, isPcs)
-  const scaledLimit = isRationed && rationLimitInput.trim() && validLimit
-    ? Math.round(Number(rationLimitInput) * item.quantityScale) : null
-  const cleanNote = isRationed ? rationNote.trim() : ''
-  const reasonValid = reason.trim().length > 0 && reason.trim().length <= 2000
-  const rationingValid = !isRationed || (validLimit && cleanNote.length >= 1 && cleanNote.length <= 1000)
-  const policyChanged = isRationed !== item.rationed || scaledLimit !== (item.rationLimit ?? null)
-    || cleanNote !== (item.rationExplanation ?? '')
-  const canConfirm = !saved.error && !submitting && (uncertain
-    || (reasonValid && (isRationing ? rationingValid && policyChanged : isActive !== item.isActive)))
-  const locked = submitting || uncertain || Boolean(saved.error)
-
-  async function handleConfirm() {
-    if (inFlight.current || !canConfirm) return
-
-    inFlight.current = true
-    setSubmitting(true)
-    setSubmitError('')
-
-    try {
-      intent.current ??= {
-        itemId: item.id,
-        operationId: crypto.randomUUID(),
-        expectedUpdatedAt: item.updatedAt,
-        reason: reason.trim(),
-        ...(isRationing
-          ? { isRationed, rationLimit: scaledLimit, rationNote: cleanNote }
-          : { isActive }),
-      }
-
-      try {
-        saveInventoryLifecycleDraft(profile.id, item.id, operation, intent.current)
-      } catch {
-        setUncertain(true)
-        setSubmitError('Not sent: allow browser storage to save this operation, then retry the same confirmation.')
-        return
-      }
-
-      setUncertain(true)
-      const mutation = isRationing ? inventoryClient.setRationing : inventoryClient.setActive
-      await mutation({ id: item.id, ...intent.current })
-
-      try {
-        clearInventoryLifecycleDraft(profile.id, item.id, operation)
-      } catch {
-        setSubmitError('Saved, but its recovery copy could not be cleared. Retry to confirm the same operation.')
-        return
-      }
-
-      onSuccess(isRationing ? 'Rationing policy saved.' : (isActive ? 'Item reactivated.' : 'Item retired.'))
-    } catch (error) {
-      if (error.status >= 400 && error.status < 500 && error.code !== 'LIFECYCLE_OPERATION_CONFLICT') {
-        try {
-          clearInventoryLifecycleDraft(profile.id, item.id, operation)
-        } catch {
-          setSubmitError('The operation was rejected, but its recovery copy could not be cleared. Retry this check.')
-          return
-        }
-
-        intent.current = null
-        setUncertain(false)
-        onRejected(error)
-      } else {
-        setUncertain(true)
-        setSubmitError(error.message || 'Unable to confirm the result. Retry the same operation safely.')
-      }
-    } finally {
-      inFlight.current = false
-      setSubmitting(false)
-    }
-  }
-
-  function discardRecovery() {
-    if (!window.confirm('Discard this recovery copy? This does not undo a saved operation. Check inventory and history first.')) return
-
-    try {
-      clearInventoryLifecycleDraft(profile.id, item.id, operation)
-      onClose()
-    } catch {
-      setSubmitError('Unable to clear recovery. Allow browser storage and retry.')
-    }
-  }
-
-  const oldPolicy = `${item.rationed ? 'Rationed' : 'Not rationed'} · ${
-    item.rationed && item.rationLimit != null ? `${show(item.rationLimit)} cap` : 'no cap'
-  }`
-  const nextPolicy = `${isRationed ? 'Rationed' : 'Not rationed'} · ${
-    isRationed && scaledLimit != null ? `${show(scaledLimit)} cap` : 'no cap'
-  }`
-  const actionLabel = isRationing ? 'Save rationing policy' : (isActive ? 'Reactivate item' : 'Retire item')
-
-  return (
-    <div className="ai-modal-backdrop" role="presentation" onClick={(event) => {
-      if (event.target === event.currentTarget && !submitting) onClose()
-    }}>
-      <div className="ai-modal" role="dialog" aria-modal="true"
-        aria-labelledby={`ai-${operation}-title`}>
-        <h2 id={`ai-${operation}-title`}>{isRationing ? 'Rationing policy' : (isActive ? 'Reactivate item' : 'Retire item')}</h2>
-        <p className="ai-modal-item">{item.code} · {item.name}</p>
-        <p className="ai-modal-meta">{capitalize(item.type)} · Unit: {item.unit}</p>
-        {uncertain && <p className="ai-modal-banner ai-modal-banner-warn" role="status">
-          This operation may already be saved. Retry with the original key, version and payload.
-        </p>}
-        {saved.error && <p className="ai-modal-banner ai-modal-banner-error" role="alert">{saved.error}</p>}
-        {submitError && <p className="ai-modal-banner ai-modal-banner-error" role="alert">{submitError}</p>}
-
-        {isRationing ? (
-          <>
-            <div className="ai-modal-summary">
-              <p><strong>Current:</strong> {oldPolicy}</p>
-              <p><strong>Preview:</strong> {nextPolicy}</p>
-              {isRationed && rationNote.trim() && <p><strong>Student explanation:</strong> {rationNote.trim()}</p>}
-            </div>
-            <div className="ai-modal-fields">
-              <label className="ai-checkbox">
-                <input type="checkbox" checked={isRationed}
-                  onChange={(event) => setIsRationed(event.target.checked)} disabled={locked} />
-                Enable rationed quantity policy
-              </label>
-              <label className="ai-field">
-                <span>Optional per-request cap ({item.unit})</span>
-                <input type="number" min={isPcs ? '1' : '0.01'} step={isPcs ? '1' : '0.01'}
-                  value={rationLimitInput} onChange={(event) => setRationLimitInput(event.target.value)}
-                  disabled={locked || !isRationed} aria-invalid={isRationed && !validLimit} />
-                <small>{isPcs ? 'Use whole pieces.' : 'Use up to two decimal places.'} Leave blank for no numeric cap.</small>
-              </label>
-              <label className="ai-field">
-                <span>Student-visible explanation</span>
-                <input type="text" value={rationNote}
-                  onChange={(event) => setRationNote(event.target.value)} maxLength={1000}
-                  disabled={locked || !isRationed} placeholder="Why the quantity is limited" />
-                {isRationed && !rationingValid && <small className="ai-modal-banner-error" role="alert">
-                  Enter a valid cap and explanation.
-                </small>}
-              </label>
-            </div>
-          </>
-        ) : (
-          <>
-            <div className="ai-modal-summary">
-              <p><strong>Current state:</strong> {item.isActive ? 'Active' : 'Retired'}</p>
-              <p><strong>After confirmation:</strong> {isActive ? 'Active and eligible for new selection' : 'Retired; blocked from new selection'}</p>
-              <p>{isActive
-                ? 'Reactivation does not restore damaged stock or change any quantity.'
-                : 'Existing bookings, loans, returns and history remain; no stock or approved allocation is changed.'}</p>
-            </div>
-          </>
-        )}
-
-        {!saved.draft && !saved.error && (
-          <label className="ai-field">
-            <span>Reason</span>
-            <input type="text" value={reason} onChange={(event) => setReason(event.target.value)}
-              maxLength={2000} disabled={locked} placeholder="Why this policy or catalogue state is changing" />
-            {!reasonValid && <small>Enter a reason before saving.</small>}
-          </label>
-        )}
-        {saved.draft && <p className="ai-modal-reason-readonly">Reason: {saved.draft.reason}</p>}
-
-        {(uncertain || saved.error) && <button className="ai-button" type="button" disabled={submitting}
-          onClick={discardRecovery}>Discard saved check</button>}
-        <div className="ai-modal-actions">
-          <button className="ai-button" type="button" onClick={onClose} disabled={submitting}>
-            {uncertain ? 'Close for now' : 'Cancel'}
-          </button>
-          <button className="ai-button ai-add" type="button" disabled={!canConfirm} onClick={handleConfirm}>
-            {submitting ? 'Saving...' : uncertain ? 'Retry same operation' : actionLabel}
+          <button className="ai-button ai-add" type="button" disabled={!canSave} onClick={reviewing || uncertain ? handleSave : () => setReviewing(true)}>
+            {submitting ? 'Saving...' : uncertain ? 'Retry confirmation' : conflict ? 'Confirm updated change' : reviewing ? 'Save changes' : 'Review changes'}
           </button>
         </div>
-      </div>
-    </div>
+    </InventoryDialog>
   )
 }
 
@@ -1119,18 +819,17 @@ function InventoryWorkspace() {
   const [refreshVersion, setRefreshVersion] = useState(0)
   const [adjustItem, setAdjustItem] = useState(null)
   const [editItem, setEditItem] = useState(null)
-  const [lifecycleAction, setLifecycleAction] = useState(null)
-  const [auditState, setAuditState] = useState({
-    itemId: null, version: -1, entries: [], total: 0, loading: false, error: '',
-  })
-  const [statusMessage, setStatusMessage] = useState('')
+
+  const [management, setManagement] = useState(null)
+
+  const [notice, setNotice] = useState('')
   const [showAddModal, setShowAddModal] = useState(false)
   const [query, setQuery] = useState('')
   const [type, setType] = useState('All')
   const [status, setStatus] = useState('All')
   const [page, setPage] = useState(1)
   const [selectedId, setSelectedId] = useState(null)
-  const detailRef = useRef(null)
+
 
   useEffect(() => {
     const controller = new AbortController()
@@ -1157,33 +856,7 @@ function InventoryWorkspace() {
     return () => controller.abort()
   }, [refreshVersion])
 
-  useEffect(() => {
-    if (selectedId) detailRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' })
-  }, [selectedId])
-
-  useEffect(() => {
-    if (!selectedId) return undefined
-
-    const controller = new AbortController()
-
-    inventoryClient.loadAudit(selectedId, { signal: controller.signal })
-      .then(({ entries, total }) => {
-        if (!controller.signal.aborted) {
-          setAuditState({ itemId: selectedId, version: refreshVersion, entries, total, loading: false, error: '' })
-        }
-      })
-      .catch((auditError) => {
-        if (!controller.signal.aborted) {
-          setAuditState({
-            itemId: selectedId, version: refreshVersion, entries: [], total: 0, loading: false, error: auditError.message,
-          })
-        }
-      })
-
-    return () => controller.abort()
-  }, [selectedId, refreshVersion])
-
-  function retry() {
+function retry() {
     setLoading(true)
     setError('')
     setRefreshVersion((version) => version + 1)
@@ -1204,8 +877,6 @@ function InventoryWorkspace() {
   const paged = paginate(filtered, page, PAGE_SIZE)
   const viewState = getInventoryState({ loading, error, items })
   const selectedItem = items.find((item) => item.id === selectedId) ?? null
-  const selectedAuditState = auditState.itemId === selectedId && auditState.version === refreshVersion
-    ? auditState : { entries: [], total: 0, loading: Boolean(selectedId), error: '' }
   const ready = viewState === 'ready'
 
   return (
@@ -1247,8 +918,6 @@ function InventoryWorkspace() {
           Add inventory item
         </button>
       </section>
-
-      {statusMessage && <p className="ai-notice" role="status">{statusMessage}</p>}
 
       {truncated && ready && (
         <p className="ai-notice" role="status">
@@ -1314,7 +983,7 @@ function InventoryWorkspace() {
                     <td className={`ai-num ${item.stock.unusable > 0 ? 'ai-damaged' : ''}`}>
                       {show(item.stock.unusable)}
                     </td>
-                    <td><StatusPill status={getItemStatus(item)} /></td>
+                    <td><StatusPill status={getItemStatus(item)} /><RationingNote item={item} /></td>
                     <td>
                       {rowAction(item) === 'adjust' ? (
                         <button
@@ -1376,20 +1045,24 @@ function InventoryWorkspace() {
         </p>
       </section>
 
-      <div ref={detailRef}>
-        {selectedItem && (
-          <ItemDetail
-            item={selectedItem}
-            audit={selectedAuditState.entries}
-            auditState={selectedAuditState}
-            onClose={() => setSelectedId(null)}
-            onEdit={() => setEditItem(selectedItem)}
-            onRationing={() => setLifecycleAction({ item: selectedItem, operation: 'rationing' })}
-            onCatalogueState={() => setLifecycleAction({ item: selectedItem, operation: 'active' })}
-            onRefreshAudit={() => setRefreshVersion((version) => version + 1)}
-          />
-        )}
-      </div>
+      {selectedItem && !adjustItem && !editItem && !management && !showAddModal && <InventoryDetails
+          item={selectedItem} notice={notice}
+          onClose={() => { setSelectedId(null); setNotice('') }}
+          onAction={(kind) => {
+              setNotice('')
+              if (kind === 'edit') setEditItem(selectedItem)
+              else if (kind === 'adjust') setAdjustItem(selectedItem)
+              else setManagement({ kind, item: selectedItem })
+          }}
+      />}
+      {management && <InventoryManagementModal item={management.item} kind={management.kind}
+          onClose={() => setManagement(null)}
+          onSuccess={() => {
+              setManagement(null)
+              setNotice('Inventory change saved.')
+              setRefreshVersion((version) => version + 1)
+          }}
+      />}
 
       {adjustItem && (
         <AdjustStockModal
@@ -1408,24 +1081,6 @@ function InventoryWorkspace() {
           onClose={() => setEditItem(null)}
           onSuccess={() => {
             setEditItem(null)
-            setRefreshVersion((version) => version + 1)
-          }}
-        />
-      )}
-
-      {lifecycleAction && (
-        <InventoryLifecycleModal
-          item={lifecycleAction.item}
-          operation={lifecycleAction.operation}
-          onClose={() => setLifecycleAction(null)}
-          onSuccess={(message) => {
-            setLifecycleAction(null)
-            setStatusMessage(`${message} Inventory and audit history refreshed.`)
-            setRefreshVersion((version) => version + 1)
-          }}
-          onRejected={(rejection) => {
-            setLifecycleAction(null)
-            setStatusMessage(`No change was saved: ${rejection.message} Inventory and audit history refreshed.`)
             setRefreshVersion((version) => version + 1)
           }}
         />

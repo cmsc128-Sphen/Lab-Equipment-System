@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { bookingPayload, isUncertainFailure, manilaToday, purposes, recheckErrors, reconcileDraft, validateBooking } from './booking.js'
 import './BookingPage.css'
 
+import RationingNote from '../../components/RationingNote.jsx'
+
 const PAGE_SIZE = 8
 const blankForm = { studentId: '', subject: '', purpose: '', purposeOther: '', borrowDate: '', returnDate: '' }
 
@@ -278,19 +280,14 @@ export default function BookingPage({ initialItems = [], inventory = [], invento
             <div className="apparatus-list">
               <div className="apparatus-band" aria-hidden="true"><span>Item</span><span>Quantity</span><span /></div>
               {items.map((item) => <div className="apparatus-entry" key={item.id}>
-                <div className="apparatus-row"><span className="item-name">{item.name}</span><span className="item-quantity">{item.quantity || '—'} {item.unit}</span><button className="edit-button" type="button" disabled={locked} aria-expanded={editing === item.id} aria-controls={`editor-${item.id}`} onClick={() => setEditing(editing === item.id ? null : item.id)}>{editing === item.id ? 'Done' : 'Edit'}<span className="booking-sr-only"> {item.name}</span></button></div>
+                <div className="apparatus-row"><span className="item-name">{item.name}<RationingNote item={item} /></span><span className="item-quantity">{item.quantity || '—'} {item.unit}</span><button className="edit-button" type="button" disabled={locked} aria-expanded={editing === item.id} aria-controls={`editor-${item.id}`} onClick={() => setEditing(editing === item.id ? null : item.id)}>{editing === item.id ? 'Done' : 'Edit'}<span className="booking-sr-only"> {item.name}</span></button></div>
                 {(editing === item.id || errors[`item-${item.id}`]) && <div className="item-editor" id={`editor-${item.id}`}>
                   <label htmlFor={`quantity-${item.id}`}>Quantity ({item.unit})</label>
                   <input id={`quantity-${item.id}`} type="number" min="0" step={item.unit === 'pcs' ? '1' : '0.01'} value={item.quantity} disabled={locked} aria-invalid={Boolean(errors[`item-${item.id}`])} aria-describedby={`stock-${item.id}${errors[`item-${item.id}`] ? ` error-${item.id}` : ''}`} onChange={(event) => changeItems(items.map((entry) => entry.id === item.id ? { ...entry, quantity: event.target.value } : entry))} />
                   <small id={`stock-${item.id}`}>{revision && item.available === undefined
                     ? (inventoryStatus === 'failed' ? 'Current stock could not be loaded.' : 'Loading current stock…')
                     : `${item.available} ${item.unit} in stock`}</small>
-                  {item.rationed && <small className="ration-policy">
-                    Rationed{item.rationLimit != null
-                      ? ` · maximum ${(item.rationLimit / (item.quantityScale ?? 100)).toLocaleString(undefined, { maximumFractionDigits: 2 })} ${item.unit} per request`
-                      : ' · staff quantity policy applies'}
-                    {item.rationExplanation ? ` · ${item.rationExplanation}` : ''}
-                  </small>}
+
                   <button type="button" className="text-button danger" disabled={locked} onClick={() => changeItems(items.filter((entry) => entry.id !== item.id))}>Remove<span className="booking-sr-only"> {item.name}</span></button>
                   {errors[`item-${item.id}`] && <span className="field-error" id={`error-${item.id}`}>{errors[`item-${item.id}`]}</span>}
                 </div>}
@@ -321,16 +318,11 @@ export default function BookingPage({ initialItems = [], inventory = [], invento
         <tbody>{pageItems.map((item) => {
           const selected = items.some((entry) => entry.id === item.id)
           return <tr key={item.id}>
-            <td className="picker-item-name">{item.name}</td>
+            <td className="picker-item-name">{item.name}<RationingNote item={item} /></td>
             <td>{item.categoryName ?? item.category}</td>
             <td className={item.available > 0 ? '' : 'out-of-stock'}>
               {item.available > 0 ? `${item.available.toLocaleString()} ${item.unit}` : 'Out of stock'}
-              {item.rationed && <span className="picker-rationed">
-                {item.rationLimit != null
-                  ? `Rationed · ${(item.rationLimit / (item.quantityScale ?? 100)).toLocaleString(undefined, { maximumFractionDigits: 2 })} ${item.unit} cap`
-                  : 'Rationed'}
-                {item.rationExplanation ? ` · ${item.rationExplanation}` : ''}
-              </span>}
+
             </td>
             <td><button type="button" className={selected ? 'is-added' : ''} disabled={selected || item.available <= 0 || locked} onClick={() => addItem(item)}>{selected ? 'Added' : 'Add'}<span className="booking-sr-only"> {item.name}</span></button></td>
           </tr>
