@@ -1,0 +1,130 @@
+.student-my-requests .student-activity-list {
+    padding: 18px;
+}
+
+.student-my-requests .student-activity-list > h2 {
+    margin-bottom: 16px;
+}
+
+.student-my-requests .student-activity-table {
+    min-width: 1020px;
+}
+
+.student-my-requests .student-activity-table th,
+.student-my-requests .student-activity-table td {
+    vertical-align: top;
+    padding: 17px 12px;
+}
+
+.student-my-requests .student-activity-table th {
+    padding-block: 12px;
+}
+
+.student-my-requests .student-activity-table td:first-child {
+    color: #2d704b;
+    min-width: 145px;
+}
+
+.student-my-requests .student-activity-items {
+    margin: 0;
+    padding-left: 16px;
+    min-width: 200px;
+}
+
+.student-my-requests .student-activity-items li + li {
+    margin-top: 4px;
+}
+
+.student-my-requests .student-request-table td .student-request-status {
+    display: inline-flex;
+    white-space: nowrap;
+}
+
+.student-my-requests .student-request-status.pending,
+.student-my-requests .student-request-status.approved,
+.student-my-requests .student-request-status.claimed {
+    color: #786441;
+    background: #fff3d8;
+}
+
+.student-my-requests .student-request-status.ready,
+.student-my-requests .student-request-status.return_pending {
+    color: #235d91;
+    background: #e7f1fb;
+}
+
+.student-my-requests .student-request-status.closed {
+    color: #286943;
+    background: #edf5ef;
+}
+
+.student-my-requests .student-request-status.denied,
+.student-my-requests .student-request-status.cancelled,
+.student-my-requests .student-request-status.overdue {
+    color: #a53d3d;
+    background: #fbeaea;
+}
+
+.student-my-requests .student-lifecycle-detail {
+    max-width: 1392px;
+    margin-inline: auto;
+    padding: 30px;
+}
+
+.student-my-requests .student-lifecycle-detail .student-request-fields {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    margin: 32px 0;
+}
+
+.student-my-requests .student-lifecycle-table {
+    min-width: 900px;
+}
+
+.student-my-requests .student-lifecycle-table td {
+    vertical-align: top;
+    padding-block: 22px;
+}
+
+.student-my-requests .student-return-summary {
+    margin-top: 32px;
+}
+
+.student-my-requests .student-return-summary p {
+    margin: 5px 0;
+}
+
+.student-my-requests .student-inspection-history {
+    margin-top: 32px;
+}
+
+.student-my-requests .student-inspection-history > ol {
+    list-style: none;
+    padding: 0;
+}
+
+.student-my-requests .student-inspection-history li {
+    margin-block: 12px;
+}
+
+.student-my-requests .student-inspection-history p {
+    white-space: pre-wrap;
+}
+
+.student-my-requests .student-activity-feedback {
+    padding-block: 16px;
+}
+
+@media (max-width: 700px) {
+    .student-my-requests .student-lifecycle-detail {
+        padding: 18px;
+    }
+
+    .student-my-requests .student-lifecycle-detail .student-request-fields {
+        grid-template-columns: 1fr;
+        gap: 18px;
+    }
+
+    .student-my-requests .student-request-detail-heading {
+        flex-wrap: wrap;
+    }
+}

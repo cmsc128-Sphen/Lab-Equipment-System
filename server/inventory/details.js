@@ -43,6 +43,7 @@ async function editItemDetails(request, response) {
         });
     }
 
+    // INFO marks a validated request without logging private form values.
     console.log('[INFO] admin_inventory.edit_started');
 
     try {
@@ -89,6 +90,7 @@ async function editItemDetails(request, response) {
                 ITEM_EDIT_NO_CHANGES: [400, 'NO_CHANGES', 'No details were changed.'],
                 WHOLE_PIECES_ONLY: [400, 'WHOLE_PIECES_ONLY', 'Use whole pieces for the low-stock threshold.'],
                 RATION_LIMIT_INVALID: [400, 'RATION_LIMIT_INVALID', 'Use whole pieces for a piece limit and a positive cap.'],
+                RATION_NOTE_REQUIRED: [400, 'RATION_NOTE_REQUIRED', 'Provide a student-visible explanation for rationed items.'],
                 RATION_LIMIT_EXCEEDED: [409, 'RATION_LIMIT_EXCEEDED', 'The ration limit conflicts with this request.'],
                 RATION_POLICY_CHANGED: [409, 'RATION_POLICY_CHANGED', 'The ration policy changed. Refresh and revalidate pending requests.'],
                 OPERATION_ID_REUSED: [409, 'OPERATION_ID_REUSED', 'This operation key belongs to another change. Reconcile it before continuing.'],
@@ -102,14 +104,16 @@ async function editItemDetails(request, response) {
             throw error;
         }
 
-        if (data?.itemId !== id || typeof data.updatedAt !== 'string' || typeof data.replayed !== 'boolean') {
+        if (data?.itemId !== id || data.operationId !== operationId || !validTimestamp(data.updatedAt) || typeof data.replayed !== 'boolean') {
             throw new Error('Edit result unavailable');
         }
 
+        // INFO is emitted only after validating the database's operation receipt.
         console.log(`[INFO] admin_inventory.edit_completed replayed=${data.replayed}`);
 
         return response.json({ ok: true, result: data });
     } catch {
+        // ERROR keeps provider details private and identifies the safe recovery action.
         console.error('[ERROR] admin_inventory.edit_failed nextAction=retry_same_operation');
 
         return response.status(503).json({

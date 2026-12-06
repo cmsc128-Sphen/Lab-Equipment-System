@@ -6,6 +6,8 @@ import { useAuth } from '../auth/AuthContext.js'
 
 import { clearAdjustmentDraft, readAdjustmentDraft, saveAdjustmentDraft } from '../services/inventoryAdjustmentDraft.js'
 
+import { readEditDraft, saveEditDraft, clearEditDraft } from '../services/inventoryEditDraft.js'
+
 import { createAdminInventoryClient } from '../services/adminInventory.js'
 
 import { getInventoryState } from '../student/inventory/inventoryState.js'
@@ -623,25 +625,37 @@ function AddItemModal({ onClose, onSuccess }) {
 }
 
 function EditDetailsModal({ item, onClose, onSuccess }) {
+  const { profile } = useAuth()
+
+  const [saved] = useState(() => {
+    try { return { draft: readEditDraft(profile.id, item.id), error: '' } }
+    catch { return { draft: null, error: 'Saved edit recovery is unavailable. Review the item outcome before clearing recovery.' } }
+  })
+
+  const controller = useRef(null)
+
+  useEffect(() => () => controller.current?.abort(), [])
   const inFlight = useRef(false)
 
   // Created on the first save and kept until the outcome is known, so a lost response can be retried safely.
-  const intent = useRef(null)
+  const intent = useRef(saved.draft)
 
   const [liveItem, setLiveItem] = useState(item)
-  const [name, setName] = useState(item.name)
-  const [specification, setSpecification] = useState(item.specification ?? '')
-  const [location, setLocation] = useState(item.location ?? '')
-  const [tagsInput, setTagsInput] = useState((item.tags ?? []).join(', '))
-  const [thresholdInput, setThresholdInput] = useState(String(item.lowStockThreshold / item.quantityScale))
-  const [rationed, setRationed] = useState(item.rationed === true)
-  const [rationLimitInput, setRationLimitInput] = useState(item.rationLimit == null ? '' : String(item.rationLimit / item.quantityScale))
-  const [rationExplanation, setRationExplanation] = useState(item.rationExplanation ?? '')
-  const [reason, setReason] = useState('')
+  const savedRationLimit = saved.draft && Object.hasOwn(saved.draft, 'rationLimit')
+    ? saved.draft.rationLimit : item.rationLimit
+  const [name, setName] = useState(saved.draft?.name ?? item.name)
+  const [specification, setSpecification] = useState(saved.draft?.specification ?? item.specification ?? '')
+  const [location, setLocation] = useState(saved.draft?.location ?? item.location ?? '')
+  const [tagsInput, setTagsInput] = useState((saved.draft?.tags ?? item.tags ?? []).join(', '))
+  const [thresholdInput, setThresholdInput] = useState(String((saved.draft?.lowStockThreshold ?? item.lowStockThreshold) / item.quantityScale))
+  const [rationed, setRationed] = useState(saved.draft?.rationed ?? (item.rationed === true))
+  const [rationLimitInput, setRationLimitInput] = useState(savedRationLimit == null ? '' : String(savedRationLimit / item.quantityScale))
+  const [rationExplanation, setRationExplanation] = useState(saved.draft?.rationExplanation ?? item.rationExplanation ?? '')
+  const [reason, setReason] = useState(saved.draft?.reason ?? '')
   const [conflict, setConflict] = useState(false)
-  const [uncertain, setUncertain] = useState(false)
+  const [uncertain, setUncertain] = useState(Boolean(saved.draft))
   const [submitting, setSubmitting] = useState(false)
-  const [submitError, setSubmitError] = useState('')
+  const [submitError, setSubmitError] = useState(saved.error)
 
   const isPcs = liveItem.unit === 'pcs'
   const show = (amount) => formatQuantity(amount, liveItem.quantityScale, liveItem.unit)
@@ -657,7 +671,7 @@ function EditDetailsModal({ item, onClose, onSuccess }) {
   const scaledRationLimit = rationed && validRationLimit && rationLimitInput.trim() !== ''
     ? Math.round(Number(rationLimitInput) * liveItem.quantityScale) : null
   const validRationPolicy = validRationLimit
-    && (!rationed || rationExplanation.trim().length <= 1000)
+    && (!rationed || (rationExplanation.trim().length >= 1 && rationExplanation.trim().length <= 1000))
 
   const changes = {}
 
@@ -672,7 +686,7 @@ function EditDetailsModal({ item, onClose, onSuccess }) {
 
   const hasChanges = Object.keys(changes).length > 0
   const canSave = validName && validThreshold && validTags && validRationPolicy
-    && (hasChanges || uncertain) && !submitting
+    && (hasChanges || uncertain) && !submitting && !saved.error
 
   async function handleSave() {
     if (inFlight.current || !canSave) return
@@ -691,10 +705,49 @@ function EditDetailsModal({ item, onClose, onSuccess }) {
         ...(reason.trim() ? { reason: reason.trim() } : {}),
       }
 
-      await inventoryClient.updateItem(intent.current)
+      try {
+        saveEditDraft(profile.id, intent.current)
+      } catch {
+        setUncertain(true)
+
+        setSubmitError('Edit was not sent: allow browser storage to save its recovery copy, then retry.')
+
+        return
+      }
+
+      controller.current = new AbortController()
+
+      await inventoryClient.updateItem({ ...intent.current, signal: controller.current.signal })
+
+      if (controller.current.signal.aborted) return
+
+      try { clearEditDraft(profile.id, item.id) }
+      catch {
+        setUncertain(true)
+
+        setSubmitError('Edit confirmed, but recovery could not be cleared. Checking the same operation again is safe.')
+
+        return
+      }
 
       onSuccess()
     } catch (err) {
+      if (controller.current?.signal.aborted) return
+
+      const definitive = err.code === 'ITEM_CONFLICT' && err.currentItem
+        || [400, 404].includes(err.status) && ['INVALID_EDIT', 'NO_CHANGES', 'WHOLE_PIECES_ONLY', 'RATION_NOTE_REQUIRED', 'ITEM_NOT_FOUND', 'FIELD_NOT_EDITABLE'].includes(err.code)
+
+      if (definitive) {
+        try { clearEditDraft(profile.id, item.id) }
+        catch {
+          setUncertain(true)
+
+          setSubmitError('The edit was rejected, but recovery could not be cleared. Allow storage and retry this check.')
+
+          return
+        }
+      }
+
       if (err.code === 'ITEM_CONFLICT' && err.currentItem) {
         // The server rejected this attempt before saving, so the next one can safely use a new key.
         intent.current = null
@@ -708,9 +761,12 @@ function EditDetailsModal({ item, onClose, onSuccess }) {
           location: err.currentItem.location,
           lowStockThreshold: err.currentItem.lowStockThreshold,
           tags: err.currentItem.tags ?? [],
+          rationed: err.currentItem.rationed === true,
+          rationLimit: err.currentItem.rationLimit ?? null,
+          rationExplanation: err.currentItem.rationExplanation ?? '',
           updatedAt: err.currentItem.updatedAt,
         }))
-      } else if (err.status >= 400 && err.status < 500 && err.code !== 'OPERATION_ID_REUSED') {
+      } else if ([400, 404].includes(err.status) && ['INVALID_EDIT', 'NO_CHANGES', 'WHOLE_PIECES_ONLY', 'RATION_NOTE_REQUIRED', 'ITEM_NOT_FOUND', 'FIELD_NOT_EDITABLE'].includes(err.code)) {
         intent.current = null
 
         setUncertain(false)
@@ -841,7 +897,7 @@ function EditDetailsModal({ item, onClose, onSuccess }) {
               disabled={locked || !rationed}
               placeholder="Why quantity is limited and how to request it"
             />
-            {!validRationPolicy && rationed && <small className="ai-modal-banner-error" role="alert">Enter a valid cap in the item unit.</small>}
+            {!validRationPolicy && rationed && <small className="ai-modal-banner-error" role="alert">Enter a valid cap and student-visible explanation.</small>}
           </label>
 
           <label className="ai-field">
@@ -858,6 +914,13 @@ function EditDetailsModal({ item, onClose, onSuccess }) {
           </label>
         </div>
 
+        {(uncertain || saved.error) && <button className="ai-button" type="button" disabled={submitting} onClick={() => {
+          if (!window.confirm('Discard this recovery copy? This does not undo an edit. Check the saved item before making a new change.')) return
+
+          try { clearEditDraft(profile.id, item.id); onClose() }
+          catch { setSubmitError('Unable to clear recovery. Allow browser storage and retry.') }
+        }}>Discard saved check</button>}
+
         <div className="ai-modal-actions">
           <button className="ai-button" type="button" onClick={onClose} disabled={submitting}>
             {uncertain ? 'Close for now' : 'Cancel'}
@@ -871,7 +934,7 @@ function EditDetailsModal({ item, onClose, onSuccess }) {
   )
 }
 
-function AdminInventoryPage() {
+function InventoryWorkspace() {
   const [items, setItems] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -1144,4 +1207,8 @@ function AdminInventoryPage() {
   )
 }
 
-export default AdminInventoryPage
+export default function AdminInventoryPage() {
+  const { profile } = useAuth()
+
+  return <InventoryWorkspace key={profile.id} />
+}

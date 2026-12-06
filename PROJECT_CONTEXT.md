@@ -460,7 +460,7 @@ Frontend: `http://localhost:5173`; API: `http://localhost:3000`. Vite proxies `/
 
 Supabase Site/redirect configuration must permit the actual frontend origins and confirmation/recovery destinations, including `/reset-password`. Test localhost and deployment independently. Do not add a secret key to fix a frontend configuration problem. Do not weaken the university-email restriction for personal-inbox testing; use a separately agreed controlled test approach.
 
-Legacy `USE_MOCK_DATA` flags exist in examples. Student catalogue/booking are intended to use authenticated real reads; do not assume a flag globally enables a safe isolated demo. The admin service also has a mock option, so inspect the relevant service path instead of assuming every page uses the same flag.
+As of 2026-12-02, production inventory mock flags and fake admin inventory mutations are removed. Student and staff inventory use authenticated real reads. Hosted mock accounts, test bookings and mock inventory were removed; five Glassware equipment entries start with zero stock. Isolated automated fixtures and the standalone booking preview remain separate from production routes.
 
 ## 15. Unified tests and verification limits
 

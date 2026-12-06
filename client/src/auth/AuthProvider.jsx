@@ -160,7 +160,7 @@ export default function AuthProvider({ children }) {
 
         if (error) {
             if (error.code === 'email_not_confirmed') {
-                throw new Error('Verify your email before signing in.')
+                throw Object.assign(new Error('Verify your email before signing in.'), { code: 'EMAIL_UNVERIFIED' })
             }
 
             if (error.code === 'invalid_credentials') {

@@ -22,7 +22,7 @@ async function mockRequest(page, { status = 'pending', onPut } = {}) {
 
     await mockInventory(page, [item])
 
-    await page.route(`**/api/bookings/${requestId}`, async (route) => {
+    await page.route(new RegExp(`/api/bookings/${requestId}(?:/activity)?$`), async (route) => {
         if (route.request().method() === 'GET') {
             await route.fulfill({ json: { request } })
             return

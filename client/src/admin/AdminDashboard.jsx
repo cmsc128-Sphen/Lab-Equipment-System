@@ -1,10 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 
-import { useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
+
+import { useAuth } from '../auth/AuthContext.js'
 
 import { getIdToken } from '../auth/getIdToken.js'
 
 import { bookingStatuses, createAdminBookingClient } from '../services/adminBookings.js'
+
+import { clearPickupAttempt, createPickupIntent, readPickupAttempts, savePickupAttempt } from '../services/pickupDraft.js'
 
 import { formatStudentDate } from '../services/studentRequests.js'
 import { manilaToday } from '../student/booking/booking.js'
@@ -29,22 +33,32 @@ const bookingClient = createAdminBookingClient({ getAccessToken: getIdToken })
 
 const cancellationReasonRequired = 'Enter a reason before cancelling this booking.'
 
+function loadPickupAttempts(profileId) {
+  try {
+    return { attempts: readPickupAttempts(profileId), error: '' }
+  } catch {
+    return { attempts: [], error: 'This browser could not read saved pickups. Allow browser storage, then retry the saved checks before confirming another pickup.' }
+  }
+}
+
 function BookingStatus({ status }) {
   const className = status.toLowerCase().replaceAll(' ', '-')
   return <span className={`booking-status ${className}`}>{status}</span>
 }
 
 function AdminDashboard() {
+  const { profile, signOut } = useAuth()
+
   const [searchParams] = useSearchParams()
 
   const requestId = searchParams.get('request')
 
   const linkedRequestId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestId ?? '') ? requestId : null
 
-  return <BookingReview key={linkedRequestId ?? 'queue'} linkedRequestId={linkedRequestId} />
+  return <BookingReview key={`${profile.id}:${linkedRequestId ?? 'queue'}`} linkedRequestId={linkedRequestId} profileId={profile.id} onSignIn={signOut} />
 }
 
-function BookingReview({ linkedRequestId }) {
+function BookingReview({ linkedRequestId, profileId, onSignIn }) {
   const [listResult, setListResult] = useState(null)
 
   const [detailResult, setDetailResult] = useState(null)
@@ -60,6 +74,15 @@ function BookingReview({ linkedRequestId }) {
   const [notice, setNotice] = useState('')
 
   const [cancellationDraft, setCancellationDraft] = useState(null)
+  const [pickupDraft, setPickupDraft] = useState(null)
+
+  const [pickupRecovery, setPickupRecovery] = useState(() => loadPickupAttempts(profileId))
+
+  const [pickupFailureCode, setPickupFailureCode] = useState('')
+
+  const pickupInFlight = useRef(false)
+
+  const pickupController = useRef(null)
 
   const cancellationNotice = useRef(null)
 
@@ -98,9 +121,19 @@ function BookingReview({ linkedRequestId }) {
 
   const selectedBooking = currentDetail?.booking ?? selectedRow
 
-  const decisionBlocked = saving || loading || detailLoading || Boolean(detailError) || needsRefresh || !currentDetail?.booking
+  const selectedPickup = pickupRecovery.attempts.find((saved) => saved.intent?.requestId === selectedBooking?.id)?.intent
+
+  const pickupBlocked = Boolean(pickupRecovery.error || selectedPickup || pickupRecovery.attempts.some((saved) => !saved.intent))
+
+  const decisionBlocked = saving || loading || detailLoading || Boolean(detailError) || needsRefresh || !currentDetail?.booking || pickupBlocked
 
   const canCancel = ['Approved', 'Ready for pickup'].includes(selectedBooking?.status)
+  const pickupDraftActive = Boolean(selectedBooking && pickupDraft?.id === selectedBooking.id)
+  const pickupQuantities = selectedPickup
+    ? Object.fromEntries(selectedPickup.items.map((item) => [item.requestItemId, item.quantity / 100]))
+    : pickupDraftActive ? pickupDraft.quantities : {}
+  const pickupReduced = selectedBooking?.status === 'Ready for pickup' && selectedBooking.items.some((item) =>
+    (pickupQuantities[item.id] ?? item.allocated) < item.allocated)
   const canExpire = canCancel && manilaToday() > selectedBooking.pickupAt
   const cancellationReason = cancellationDraft && cancellationDraft.id === selectedBooking?.id ? cancellationDraft.reason : ''
   const cancellation = currentDetail?.booking?.cancellation
@@ -109,6 +142,21 @@ function BookingReview({ linkedRequestId }) {
   useEffect(() => {
     if (notice?.role) cancellationNotice.current?.focus()
   }, [notice])
+
+  useEffect(() => {
+    function changedStorage(event) {
+      if (event.key === null || event.key.startsWith(`les-pickup-attempt:${encodeURIComponent(profileId)}:`)) {
+        setPickupRecovery(loadPickupAttempts(profileId))
+      }
+    }
+
+    window.addEventListener('storage', changedStorage)
+
+    return () => {
+      window.removeEventListener('storage', changedStorage)
+      pickupController.current?.abort()
+    }
+  }, [profileId])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -160,6 +208,16 @@ function BookingReview({ linkedRequestId }) {
         if (controller.signal.aborted) return
 
         setDetailResult({ key: detailKey, booking: detail, error: '' })
+
+        if (detail.status === 'Ready for pickup') {
+          setPickupDraft((draft) => draft?.id === detail.id ? draft : {
+            id: detail.id,
+            quantities: Object.fromEntries(detail.items.map((item) => [item.id, item.allocated])),
+            notes: '',
+          })
+        } else {
+          setPickupDraft((draft) => draft?.id === detail.id ? null : draft)
+        }
 
         setNeedsRefresh(false)
       })
@@ -229,6 +287,94 @@ function BookingReview({ linkedRequestId }) {
         index === itemIndex ? { ...row, allocated: quantity } : row,
       ),
     }))
+  }
+
+  async function confirmPickup() {
+    if (decisionBlocked || pickupInFlight.current || !selectedBooking || selectedBooking.status !== 'Ready for pickup' || !pickupDraftActive) return
+
+    let intent
+
+    try {
+      intent = createPickupIntent(selectedBooking, pickupQuantities, pickupDraft.notes)
+
+      // Keep the exact payload/version/key before the first network request.
+      savePickupAttempt(profileId, intent)
+
+      setPickupRecovery(loadPickupAttempts(profileId))
+    } catch (error) {
+      setNotice({
+        message: intent
+          ? 'Pickup was not sent because this browser could not save a recovery copy. Allow this site to store data, then try again.'
+          : `Pickup was not sent. ${error.message}`,
+        role: 'alert',
+      })
+
+      return
+    }
+
+    await checkPickup(intent)
+  }
+
+  async function checkPickup(intent) {
+    if (pickupInFlight.current) return
+
+    pickupInFlight.current = true
+
+    const controller = new AbortController()
+
+    pickupController.current = controller
+
+    setSaving('pickup')
+    setNotice('')
+    setPickupFailureCode('')
+
+    try {
+      const result = await bookingClient.pickup(intent, { signal: controller.signal })
+
+      controller.signal.throwIfAborted()
+
+      try {
+        clearPickupAttempt(profileId, intent.operationId)
+
+        setNotice(`${intent.requestReference}: pickup saved as ${result.status}.`)
+      } catch {
+        setNotice({ message: `${intent.requestReference}: pickup is confirmed, but this browser could not clear its saved check. Retrying the same check is safe.`, role: 'alert' })
+      }
+
+      setPickupRecovery(loadPickupAttempts(profileId))
+      setPickupDraft(null)
+      refreshBookings()
+    } catch (error) {
+      if (controller.signal.aborted) return
+
+      setNotice({ message: error.message, role: 'alert' })
+      setPickupFailureCode(error.code ?? 'PICKUP_UNCERTAIN')
+    } finally {
+      pickupInFlight.current = false
+      setSaving(false)
+    }
+  }
+
+  function discardPickupCheck(operationKey) {
+    if (pickupInFlight.current || !window.confirm('Discard this saved pickup check? This does not undo a saved pickup. Check the current booking before starting another handover.')) return
+
+    try {
+      clearPickupAttempt(profileId, operationKey)
+      setPickupRecovery(loadPickupAttempts(profileId))
+      setPickupFailureCode('')
+      setNeedsRefresh(true)
+      setNotice('Saved check discarded. Refresh and review the booking before another operation.')
+    } catch {
+      setNotice({ message: 'This browser could not clear the saved pickup check. Keep it and retry after allowing storage.', role: 'alert' })
+    }
+  }
+
+  async function signInForPickup() {
+    try {
+      await onSignIn()
+    } catch {
+      setNotice({ message: 'Unable to sign out. Try again. The saved pickup check is kept.', role: 'alert' })
+    }
   }
 
   async function saveDecision(action) {
@@ -326,8 +472,26 @@ function BookingReview({ linkedRequestId }) {
             {notice.message ?? notice}
           </p>
         )}
-        {saving && <p className="decision-notice" role="status">{saving === 'cancel' ? 'Cancelling…' : saving === 'expire' ? 'Expiring…' : 'Saving decision...'}</p>}
+        {saving && <p className="decision-notice" role="status">{saving === 'pickup' ? 'Checking pickup...' : saving === 'cancel' ? 'Cancelling…' : saving === 'expire' ? 'Expiring…' : 'Saving decision...'}</p>}
         {needsRefresh && <p role="alert">Refresh bookings before submitting another decision.</p>}
+
+        {pickupRecovery.error && <div className="decision-notice" role="alert">
+          <p>{pickupRecovery.error}</p>
+          <button className="prepare-button" type="button" disabled={Boolean(saving)} onClick={() => setPickupRecovery(loadPickupAttempts(profileId))}>Retry saved pickup checks</button>
+        </div>}
+
+        {pickupRecovery.attempts.length > 0 && <section className="decision-notice" aria-label="Unconfirmed pickups">
+          <h2>Unconfirmed pickups</h2>
+          <p>A pickup may already be saved. Check its original operation before making another handover.</p>
+          {pickupRecovery.attempts.map((saved) => <div key={saved.operationKey}>
+            {saved.intent ? <>
+              <Link to={`/inventory/admin?request=${saved.intent.requestId}`}>{saved.intent.requestReference}</Link>{' '}
+              <button className="prepare-button" type="button" disabled={Boolean(saving)} onClick={() => checkPickup(saved.intent)}>Check pickup status</button>{' '}
+            </> : <p>A saved pickup could not be read. Check the lab records before discarding it.</p>}
+            <button className="prepare-button" type="button" disabled={Boolean(saving)} onClick={() => discardPickupCheck(saved.operationKey)}>Discard saved pickup check</button>
+          </div>)}
+          {pickupFailureCode === 'SESSION_EXPIRED' && <button className="prepare-button" type="button" disabled={Boolean(saving)} onClick={signInForPickup}>Sign in again</button>}
+        </section>}
 
         <section aria-label="Booking review workspace" className="booking-workspace">
           <aside aria-label="Student bookings" className="booking-list-panel">
@@ -497,7 +661,8 @@ function BookingReview({ linkedRequestId }) {
                         <th>Category</th>
                         <th>Requested qty.</th>
                         <th>Available stock</th>
-                        <th>Approve / allocate qty.</th>
+                        <th>{selectedBooking.status === 'Ready for pickup' ? 'Approved qty.' : 'Approve / allocate qty.'}</th>
+                        {selectedBooking.status === 'Ready for pickup' && <th>Actual issued qty.</th>}
                         <th>Availability</th>
                       </tr>
                     </thead>
@@ -530,6 +695,34 @@ function BookingReview({ linkedRequestId }) {
                                 <span>{item.unit}</span>
                               </label>
                             </td>
+                            {selectedBooking.status === 'Ready for pickup' && (
+                              <td>
+                                <label className="allocation-cell">
+                                  <span className="visually-hidden">{`Actual issued quantity of ${item.name}`}</span>
+                                  <input
+                                    aria-label={`Actual issued quantity of ${item.name}`}
+                                    disabled={Boolean(saving || pickupBlocked)}
+                                    max={item.allocated}
+                                    step={item.unit === 'pcs' ? 1 : 0.01}
+                                    min="0"
+                                    onChange={(event) => {
+                                      const raw = Math.max(0, Number(event.target.value) || 0)
+                                      const quantity = Math.min(item.allocated, item.unit === 'pcs'
+                                        ? Math.floor(raw)
+                                        : Math.round(raw * 100) / 100)
+                                      setPickupDraft((draft) => draft?.id === selectedBooking.id ? {
+                                        ...draft,
+                                        quantities: { ...draft.quantities, [item.id]: quantity },
+                                      } : draft)
+                                      setNotice('')
+                                    }}
+                                    type="number"
+                                    value={pickupQuantities[item.id] ?? item.allocated}
+                                  />
+                                  <span>{item.unit}</span>
+                                </label>
+                              </td>
+                            )}
                             <td>
                               {selectedBooking.status !== 'Pending' ? (
                                 <span className={`availability ${item.allocated > 0 ? 'available' : 'unavailable'}`}>
@@ -565,6 +758,22 @@ function BookingReview({ linkedRequestId }) {
                     value={selectedBooking.status === 'Disapproved' ? selectedBooking.denialReason : selectedBooking.staffNotes}
                   />
                 </label>
+                {selectedBooking.status === 'Ready for pickup' && (
+                  <label>
+                    <span>{pickupReduced ? 'Pickup reduction reason (required)' : 'Pickup confirmation notes (optional)'}</span>
+                    <textarea
+                      disabled={Boolean(saving || pickupBlocked)}
+                      onChange={(event) => {
+                        setPickupDraft((draft) => draft?.id === selectedBooking.id ? { ...draft, notes: event.target.value } : draft)
+                        setNotice('')
+                      }}
+                      placeholder="Record any reduced handover or physical confirmation..."
+                      rows="2"
+                      maxLength={2000}
+                      value={selectedPickup?.notes ?? (pickupDraftActive ? pickupDraft.notes : '')}
+                    />
+                  </label>
+                )}
                 {canCancel && (
                   <div>
                     <label htmlFor="booking-cancellation-reason"><span>Cancellation reason (required)</span></label>
@@ -590,7 +799,16 @@ function BookingReview({ linkedRequestId }) {
               <footer className={canCancel ? 'review-footer booking-cancellation-footer' : 'review-footer'}>
                 <div className="next-step">
                   <div>
-                    <button className="prepare-button" disabled={selectedBooking.status !== 'Approved' || decisionBlocked} onClick={() => saveDecision('ready')} type="button"><span aria-hidden="true">⬡</span> Mark ready for pickup</button>
+                    {selectedBooking.status === 'Ready for pickup' ? (
+                      <button
+                        className="prepare-button"
+                        disabled={saving || decisionBlocked || !pickupDraftActive || (pickupReduced && !pickupDraft.notes.trim())}
+                        onClick={confirmPickup}
+                        type="button"
+                      ><span aria-hidden="true">✓</span> Confirm physical pickup</button>
+                    ) : (
+                      <button className="prepare-button" disabled={selectedBooking.status !== 'Approved' || decisionBlocked} onClick={() => saveDecision('ready')} type="button"><span aria-hidden="true">⬡</span> Mark ready for pickup</button>
+                    )}
                   </div>
                 </div>
                 <div className="decision-actions">

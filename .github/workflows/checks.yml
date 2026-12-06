@@ -40,6 +40,8 @@ jobs:
         run: npm run check
         env:
           EMAIL_WORKER_ENABLED: 'false'
+      - name: Run isolated PostgreSQL concurrency contracts
+        run: npm run test:concurrency
       - name: Save browser failure diagnostics
         if: failure()
         uses: actions/upload-artifact@v4

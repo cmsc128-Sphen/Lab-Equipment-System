@@ -1,7 +1,3 @@
-import { buildMockAdminItems } from './adminInventoryMock.js'
-
-const USE_MOCK_DATA = import.meta.env?.VITE_USE_MOCK_DATA === 'true'
-
 // Staff API contract; quantities remain integer hundredths throughout this adapter.
 //   GET /api/admin/inventory  ->  { items: [ ... ], total, page, limit, truncated }  (staff only, includes retired items)
 //   item: {
@@ -49,9 +45,10 @@ export function normalizeAdminItem(raw) {
       unusable: bucket(raw, stock.unusable, 'damaged quantity'),
     },
     lowStockThreshold: raw.lowStockThreshold ?? (unit === 'pcs' ? 200 : 5000),
-    rationed: Boolean(raw.rationed),
+    rationed: Boolean(raw.isRationed ?? raw.rationed),
     rationLimit: raw.rationLimit == null ? null : raw.rationLimit,
-    rationExplanation: typeof raw.rationExplanation === 'string' ? raw.rationExplanation : '',
+    rationExplanation: typeof (raw.rationNote ?? raw.rationExplanation) === 'string'
+      ? raw.rationNote ?? raw.rationExplanation : '',
     isActive: raw.isActive !== false,
     returnPolicy: raw.returnPolicy ?? null,
     updatedAt: raw.updatedAt ?? null,
@@ -61,13 +58,10 @@ export function normalizeAdminItem(raw) {
 export function createAdminInventoryClient({
   getAccessToken,
   fetchImpl = (...args) => globalThis.fetch(...args),
-  useMock = USE_MOCK_DATA,
   endpoint = defaultEndpoint,
 } = {}) {
   return {
     async load({ signal } = {}) {
-      if (useMock) return { items: buildMockAdminItems().map(normalizeAdminItem), truncated: false }
-
       const token = await getAccessToken()
       if (!token) throw new Error('You must be signed in to load inventory.')
 
@@ -121,17 +115,6 @@ export function createAdminInventoryClient({
     },
 
     async adjustStock({ id, adjustmentType, quantity, expectedUpdatedAt, reason, operationId, signal } = {}) {
-      if (useMock) {
-        return {
-          ok: true,
-          result: {
-            itemId: id,
-            stock: { available: 0, reserved: 0, checked_out: 0, unusable: 0, total: 0 },
-            updatedAt: new Date().toISOString(),
-          },
-        }
-      }
-
       const token = await getAccessToken()
       if (!token) throw new Error('You must be signed in to adjust inventory.')
 
@@ -170,12 +153,10 @@ export function createAdminInventoryClient({
 
     async updateItem({ id, expectedUpdatedAt, operationId, name, specification, location, lowStockThreshold, tags,
         rationed, rationLimit, rationExplanation, reason, signal } = {}) {
-      if (useMock) {
-        return { ok: true, result: { itemId: id, updatedAt: new Date().toISOString(), replayed: false } }
-      }
-
       const token = await getAccessToken()
       if (!token) throw new Error('You must be signed in to edit inventory items.')
+
+      signal?.throwIfAborted()
 
       let response
 
@@ -205,7 +186,9 @@ export function createAdminInventoryClient({
         throw err
       }
 
-      if (body?.ok !== true || body.result?.itemId !== id || typeof body.result.updatedAt !== 'string') {
+      if (body?.ok !== true || body.result?.itemId !== id || body.result?.operationId !== operationId
+        || typeof body.result.updatedAt !== 'string' || !Number.isFinite(Date.parse(body.result.updatedAt))
+        || typeof body.result.replayed !== 'boolean') {
         throw Object.assign(new Error('The edit outcome is unknown. Retry this same change to confirm it safely.'), { code: 'EDIT_UNCERTAIN' })
       }
 
@@ -213,14 +196,6 @@ export function createAdminInventoryClient({
     },
 
     async loadCategories({ signal } = {}) {
-      if (useMock) {
-        return [
-          { id: 'glassware', name: 'Glassware', type: 'equipment' },
-          { id: 'solvents', name: 'Solvents', type: 'chemical' },
-          { id: 'ppe', name: 'PPE', type: 'disposable' },
-        ]
-      }
-
       const token = await getAccessToken()
       if (!token) throw new Error('You must be signed in to load categories.')
 
@@ -251,10 +226,6 @@ export function createAdminInventoryClient({
       reason,
       signal,
     } = {}) {
-      if (useMock) {
-        return { ok: true, item: { id: crypto.randomUUID(), code, name } }
-      }
-
       const token = await getAccessToken()
       if (!token) throw new Error('You must be signed in to create inventory items.')
 

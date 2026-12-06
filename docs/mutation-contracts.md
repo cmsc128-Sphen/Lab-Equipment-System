@@ -1,5 +1,8 @@
 # Mutation contracts
 
+> **Return workflow correction — 2026-12-04:** Students physically hand equipment to staff; they do not submit a return report. Use [Staff-recorded returns](staff-recorded-returns.md) for the current API, permissions and card scope. Student-return sections below describe the retired design and must not be implemented. Existing historical data is preserved.
+
+
 This is the shared contract for backend/frontend/database work. Runtime metadata
 for existing operations is in `server/contracts/mutations.js`; shared validation
 is in `server/contracts/validation.js`. The registry describes named operations.

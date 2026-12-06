@@ -55,7 +55,7 @@ begin
     if not found then raise exception 'ITEM_EDIT_FORBIDDEN'; end if;
 
     -- A null field means "leave unchanged"; an empty specification/location clears it.
-    if p_operation_id is null or p_expected_updated_at is null
+    if p_operation_id is null or p_expected_updated_at is null or not isfinite(p_expected_updated_at)
         or (p_name is null and p_specification is null and p_location is null
             and p_low_stock_threshold is null and p_tags is null)
         or (p_name is not null and length(trim(p_name)) not between 1 and 200)
@@ -73,7 +73,10 @@ begin
 
     requested_fields := jsonb_strip_nulls(jsonb_build_object('name', trim(p_name),
         'specification', trim(p_specification), 'location', trim(p_location),
-        'lowStockThreshold', p_low_stock_threshold, 'tags', p_tags));
+        'lowStockThreshold', p_low_stock_threshold, 'tags', p_tags, 'expectedUpdatedAt', p_expected_updated_at));
+
+    -- Serialize one actor/key before item locks, including accidental cross-item key reuse.
+    perform pg_advisory_xact_lock(hashtextextended('les_inventory_edit:' || actor.id::text || ':' || p_operation_id::text, 0));
 
     select * into item from public.items where id = p_item_id for update;
 
@@ -89,7 +92,7 @@ begin
             raise exception 'OPERATION_ID_REUSED';
         end if;
 
-        return jsonb_build_object('itemId', item.id, 'updatedAt', previous.created_at,
+        return jsonb_build_object('itemId', item.id, 'operationId', p_operation_id, 'updatedAt', previous.created_at,
             'replayed', true, 'changes', previous.changes);
     end if;
 
@@ -145,7 +148,7 @@ begin
     values(item.id, item.code, actor.id, trim(actor.first_name || ' ' || actor.last_name),
         p_operation_id, requested_fields, field_changes, clean_reason, saved_version);
 
-    return jsonb_build_object('itemId', item.id, 'updatedAt', saved_version, 'replayed', false,
+    return jsonb_build_object('itemId', item.id, 'operationId', p_operation_id, 'updatedAt', saved_version, 'replayed', false,
         'changes', field_changes, 'item', jsonb_build_object('name', new_name,
             'specification', new_specification, 'location', new_location,
             'lowStockThreshold', new_threshold, 'tags', new_tags));
@@ -173,5 +176,16 @@ revoke all on function public.update_inventory_item_details(uuid,timestamptz,tex
 
 grant execute on function public.update_inventory_item_details(uuid,timestamptz,text,text,text,bigint,text[],text,uuid)
     to authenticated;
+
+-- Preserve audit rows even for privileged maintenance: corrections are new edits.
+create function les_private.reject_inventory_edit_mutation() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+    raise exception 'ITEM_EDIT_AUDIT_IMMUTABLE';
+end;
+$$;
+revoke all on function les_private.reject_inventory_edit_mutation() from public,anon,authenticated,service_role;
+create trigger inventory_item_edits_immutable before update or delete on public.inventory_item_edits
+for each row execute function les_private.reject_inventory_edit_mutation();
 
 commit;

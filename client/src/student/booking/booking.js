@@ -78,7 +78,8 @@ export function sameBookingContent(payload, request) {
 
 export function isUncertainFailure(code) {
   // Only a booking rejection proves this payload was not saved; a lost session says nothing about an earlier attempt.
-  return typeof code !== 'string' || !code.startsWith('BOOKING_')
+  return typeof code !== 'string' || (!code.startsWith('BOOKING_')
+    && !['SUBMISSION_RATE_LIMITED', 'RATION_LIMIT_EXCEEDED'].includes(code))
 }
 
 // Draft items keep their quantity; name, unit and stock come from the current inventory.

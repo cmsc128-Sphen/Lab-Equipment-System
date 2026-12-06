@@ -25,7 +25,7 @@ async function fixture(context, options = {}) {
                 return { abortSignal: async () => ({ error: options.error,
                     data: name === 'create_inventory_item'
                         ? { id: itemId, code: args.p_code, name: args.p_name }
-                        : { itemId, updatedAt: '2026-11-30T00:01:00Z', replayed: true },
+                        : { itemId, operationId: args.p_operation_id, updatedAt: '2026-11-30T00:01:00Z', replayed: true },
                 }) };
             },
         } };

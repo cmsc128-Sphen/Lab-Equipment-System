@@ -2,10 +2,12 @@ const app = require('./app');
 
 const { startNotificationWorker } = require('./notifications');
 
+const { createShutdown } = require('./shutdown');
+
 if (require.main === module) {
     try {
         // INFO before HTTP startup; the notification worker starts only when explicitly enabled.
-        console.log('[INFO] server.starting');
+        console.log(`[INFO] server.starting pid=${process.pid} at=${new Date().toISOString()}`);
 
         const port = Number(process.env.PORT || 3000);
 
@@ -17,39 +19,24 @@ if (require.main === module) {
 
         const server = app.listen(port, () => {
             // INFO after the listener is ready; port identifies the local service.
-            console.log(`[INFO] server.listening port=${server.address().port}`);
+            console.log(`[INFO] server.listening pid=${process.pid} port=${server.address().port} at=${new Date().toISOString()}`);
         });
 
-        server.on('error', () => {
-            void worker?.stop();
-
+        server.on('error', async () => {
             // CRITICAL when the listener fails; stop without exposing environment details.
             console.error('[CRITICAL] server.listen_failed nextAction=stop_service');
+
             process.exitCode = 1;
+
+            try {
+                await worker?.stop();
+            } catch {
+                // ERROR if SMTP cleanup fails after listener failure; never report successful shutdown.
+                console.error('[ERROR] server.worker_stop_failed nextAction=review_uncertain_deliveries');
+            }
         });
 
-        function shutdown() {
-            // INFO on a termination signal; stop accepting new requests and drain existing ones.
-            console.log('[INFO] server.stopping');
-
-            void worker?.stop();
-
-            const shutdownTimeout = setTimeout(() => {
-                // WARN if requests do not drain within ten seconds; close connections to finish shutdown.
-                console.warn('[WARN] server.shutdown_timeout nextAction=close_connections');
-
-                server.closeAllConnections();
-            }, 10000);
-
-            shutdownTimeout.unref();
-
-            server.close(() => {
-                clearTimeout(shutdownTimeout);
-
-                // INFO after the listener drains successfully; the service can exit normally.
-                console.log('[INFO] server.stopped');
-            });
-        }
+        const shutdown = createShutdown({ server, worker });
 
         process.once('SIGTERM', shutdown);
 

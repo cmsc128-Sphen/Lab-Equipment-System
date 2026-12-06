@@ -1,4 +1,5 @@
 const decisionErrors = {
+    RATION_LIMIT_EXCEEDED: [409, 'An item exceeds its current per-request limit. Refresh inventory and review the quantity.'],
     BOOKING_FORBIDDEN: [403, 'Your account cannot review bookings.'],
     BOOKING_NOT_FOUND: [404, 'This booking no longer exists.'],
     BOOKING_CONFLICT: [409, 'This booking has changed. Refresh bookings before reviewing it again.'],
@@ -11,6 +12,7 @@ const decisionErrors = {
 };
 
 const submissionErrors = {
+    RATION_LIMIT_EXCEEDED: [409, 'An item exceeds its current per-request limit. Refresh inventory and review the quantity.'],
     BOOKING_FORBIDDEN: [403, 'Only active student accounts can submit booking requests.'],
     BOOKING_INVALID: [400, 'The request could not be read. Reload the page and try again.'],
     BOOKING_DETAILS_INVALID: [400, 'Enter a subject and purpose.'],
@@ -24,6 +26,7 @@ const submissionErrors = {
 };
 
 const revisionErrors = {
+    RATION_LIMIT_EXCEEDED: [409, 'An item exceeds its current per-request limit. Refresh inventory and review the quantity.'],
     BOOKING_FORBIDDEN: [403, 'Only active student accounts can change booking requests.'],
     BOOKING_INVALID: [400, 'The changes could not be read. Reload the page and try again.'],
     BOOKING_DETAILS_INVALID: submissionErrors.BOOKING_DETAILS_INVALID,

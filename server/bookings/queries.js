@@ -6,7 +6,7 @@ const { submissionStatuses } = require('./contracts');
 
 const requestColumns = 'id,request_no,requester_snapshot,subject,purpose,borrow_date,return_date,status,staff_notes,denial_reason,created_at,updated_at,cancellation_kind,cancellation_reason,cancelled_at';
 
-const lineColumns = 'id,request_id,item_id,item_name,item_type,unit,quantity_scale,qty_requested,qty_approved,item:items(available,is_active,rationed,ration_limit,ration_explanation,category:categories(name,is_active))';
+const lineColumns = 'id,request_id,item_id,item_name,item_type,unit,quantity_scale,qty_requested,qty_approved,item:items(available,is_active,is_rationed,ration_limit,ration_note,category:categories(name,is_active))';
 
 function currentSemesterStart() {
     const parts = new Intl.DateTimeFormat('en-US', {
