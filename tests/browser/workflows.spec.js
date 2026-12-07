@@ -234,8 +234,8 @@ test('blocked edit recovery storage prevents sending metadata and locks the orig
     expect(sent).toBe(0)
 })
 
-for (const failure of ['lost response', 'expired session']) {
-    test(`an item edit survives ${failure} and reload with its original operation`, async ({ page }) => {
+for (const failure of ['lost response', 'expired session', 'unconfirmed saved receipt']) {
+    test(`an item edit survives ${failure} with its original operation`, async ({ page }) => {
         let item = inventoryItem()
         const attempts = []
 
@@ -249,10 +249,16 @@ for (const failure of ['lost response', 'expired session']) {
             attempts.push(body)
 
             if (attempts.length === 1) {
-                if (failure === 'lost response') {
+                if (failure === 'lost response' || failure === 'unconfirmed saved receipt') {
                     // The save committed, but the browser did not receive its receipt.
                     item = { ...item, name: body.name, updatedAt: '2026-12-05T01:00:00Z' }
-                    await route.abort('connectionreset')
+
+                    if (failure === 'unconfirmed saved receipt') {
+                        await route.fulfill({ status: 503, json: { error: { code: 'EDIT_UNCERTAIN',
+                            message: 'Unable to confirm the edit. Retry this same change safely.' } } })
+                    } else {
+                        await route.abort('connectionreset')
+                    }
                 } else {
                     await route.fulfill({ status: 401, json: { error: { code: 'SESSION_EXPIRED', message: 'Sign in again.' } } })
                 }
@@ -261,7 +267,7 @@ for (const failure of ['lost response', 'expired session']) {
 
             item = { ...item, name: body.name, updatedAt: '2026-12-05T01:00:00Z' }
             await route.fulfill({ json: { ok: true, result: {
-                itemId: item.id, operationId: body.operationId, updatedAt: item.updatedAt, replayed: failure === 'lost response',
+                itemId: item.id, operationId: body.operationId, updatedAt: item.updatedAt, replayed: failure !== 'expired session',
             } } })
         })
 
@@ -274,10 +280,15 @@ for (const failure of ['lost response', 'expired session']) {
     await page.getByRole('button', { name: 'Save changes', exact: true }).click()
         await expect(page.getByRole('button', { name: 'Retry confirmation', exact: true })).toBeEnabled()
 
-        // Reload replaces all component state; recovery must come from durable account storage.
-        await page.reload()
-        await page.locator('.ai-item-button').click()
-        await page.getByRole('button', { name: 'Edit details', exact: true }).click()
+        // A rejected receipt must recover without restarting the browser after the save commits.
+        if (failure !== 'unconfirmed saved receipt') {
+            // Reload replaces component state; recovery must come from durable account storage.
+            await page.reload()
+
+            await page.locator('.ai-item-button').click()
+
+            await page.getByRole('button', { name: 'Edit details', exact: true }).click()
+        }
         await expect(page.getByRole('dialog').getByText('Recovered beaker', { exact: true })).toBeVisible()
         await page.getByRole('button', { name: 'Retry confirmation', exact: true }).click()
         await expect(page.getByRole('dialog', { name: 'Edit inventory item', exact: true })).toHaveCount(0)
