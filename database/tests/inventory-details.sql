@@ -51,7 +51,8 @@ begin
     select * into after_row from public.items where id=target_id;
     saved_version := (result->>'updatedAt')::timestamptz;
 
-    if result->>'operationId' <> operation_id::text or result->>'replayed' <> 'false' or after_row.name <> 'Renamed beaker' or after_row.location <> 'Cabinet A-3'
+    -- A missing JSON key is NULL: ordinary <> would silently skip this assertion.
+    if result->>'operationId' is distinct from operation_id::text or result->>'replayed' is distinct from 'false' or after_row.name <> 'Renamed beaker' or after_row.location <> 'Cabinet A-3'
         or after_row.specification <> 'Borosilicate' or after_row.low_stock_threshold <> 300
         or after_row.tags <> array['glassware','borosilicate'] then
         raise exception 'Details were not saved correctly';
@@ -85,7 +86,9 @@ begin
         'Cabinet A-3',300,array['glassware','borosilicate'],'Label correction',operation_id);
     reset role;
 
-    if result->>'replayed' <> 'true' or (select count(*) from public.inventory_item_edits e where e.item_id=target_id) <> 1 then
+    if result->>'operationId' is distinct from operation_id::text
+        or (result->>'updatedAt')::timestamptz is distinct from saved_version
+        or result->>'replayed' is distinct from 'true' or (select count(*) from public.inventory_item_edits e where e.item_id=target_id) <> 1 then
         raise exception 'Replay edited twice';
     end if;
 
